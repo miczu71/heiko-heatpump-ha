@@ -16,6 +16,7 @@ PANEL_LIMITS = {
     "anti_leg_finish": (10, 240),
     "circ_pump_run_time": (1, 10),
     "circ_pump_stop_time": (5, 60),
+    "low_freq_run_duration": (5, 60),
     "backup_start_delay": (5, 120),
     "f'curve_water_{pt}'": (25, 55),
 }

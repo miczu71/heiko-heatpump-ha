@@ -52,6 +52,7 @@ from .protocol import (
     build_set_circ_pump_mode,
     build_set_circ_pump_stop_time,
     build_set_circ_pump_run_time,
+    build_set_low_freq_run_duration,
     build_set_circ_pump_speed_heating,
     build_set_circ_pump_speed_dhw,
     build_set_backup_heating,
@@ -658,6 +659,11 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         """Set circulation pump P0 interval-mode run time, minutes. Write index 90."""
         await self._send_write(build_set_circ_pump_run_time(self._mn, value),
                                f"Circ pump P0 run time → {value:.0f} min")
+
+    async def async_set_low_freq_run_duration(self, value: float) -> None:
+        """Set max compressor run time at minimum speed, minutes. Write index 12."""
+        await self._send_write(build_set_low_freq_run_duration(self._mn, value),
+                               f"Max compressor run time at min speed → {value:.0f} min")
 
     async def async_set_circ_pump_speed_heating(self, value: int) -> None:
         """Set circulation pump P0 speed in heating mode. Write index 130.

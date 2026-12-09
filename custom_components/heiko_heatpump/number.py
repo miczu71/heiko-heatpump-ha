@@ -197,6 +197,22 @@ _CIRC_PUMP_DESCS: list[HeikoNumberEntityDescription] = [
 ]
 
 
+# Compressor low-frequency limit — slot 12 confirmed 2026-12-09 by a panel change
+# 5→6→5 (Settings → 9 Operating modes, page 1/2). Range 5–60 min is the
+# manufacturer's (params.csv ID 12).
+_COMPRESSOR_DESCS: list[HeikoNumberEntityDescription] = [
+    HeikoNumberEntityDescription(
+        key="low_freq_run_duration",
+        name="Max Compressor Run Time at Min Speed",
+        icon="mdi:timer-sand",
+        min_value=5.0, max_value=60.0, step=1.0,
+        unit=UnitOfTime.MINUTES,
+        read_key="Low_Freq_Run_Duration",
+        write=lambda coord, v: coord.async_set_low_freq_run_duration(v),
+    ),
+]
+
+
 # Backup heat sources + reduced setpoint — slot → panel row confirmed
 # 2026-09-26 by isolated panel changes (docs/heiko_register_map.md in the
 # homeassistant-config repo). Ranges are deliberately conservative where the
@@ -241,7 +257,7 @@ async def async_setup_entry(
     mn_str = entry.data["mn"]
     async_add_entities([
         HeikoNumberEntity(coordinator, mn_str, desc)
-        for desc in _BASE_DESCS + _CURVE_DESCS + _CIRC_PUMP_DESCS + _BACKUP_DESCS
+        for desc in _BASE_DESCS + _CURVE_DESCS + _CIRC_PUMP_DESCS + _COMPRESSOR_DESCS + _BACKUP_DESCS
     ])
 
 

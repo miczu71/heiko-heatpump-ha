@@ -636,6 +636,12 @@ WRITE_IDX_CIRC_PUMP_RUN_TIME      = 90   # minutes, confirmed panel 1→2→1
 WRITE_IDX_CIRC_PUMP_SPEED_HEATING = 130  # confirmed panel 1→0→1
 WRITE_IDX_CIRC_PUMP_SPEED_DHW     = 132  # confirmed panel 0→1→0
 
+# Max compressor run time at minimum speed ("Max czas pracy sprężarki przy
+# minimalnej prędkości obrotowej", panel Settings → 9 Operating modes, page 1/2).
+# Slot confirmed 2026-12-09 by a panel change 5→6→5 seen in SETDATA; manufacturer
+# range 5–60 min (params.csv ID 12).
+WRITE_IDX_LOW_FREQ_RUN_DURATION   = 12   # minutes
+
 CIRC_PUMP_TYPE_VARIABLE   = 0   # Pompa sterowana płynnie
 CIRC_PUMP_TYPE_CONSTANT   = 1   # Stałe obroty pompy
 
@@ -667,6 +673,12 @@ def build_set_circ_pump_stop_time(mn: bytes, minutes: float, **kwargs) -> bytes:
     """Circulation pump P0 interval-mode stop time, minutes. Write index 89.
     Confirmed panel 2026-09-23."""
     return build_write_param(mn, WRITE_IDX_CIRC_PUMP_STOP_TIME, float(minutes), **kwargs)
+
+
+def build_set_low_freq_run_duration(mn: bytes, minutes: float, **kwargs) -> bytes:
+    """Max compressor run time at minimum speed, minutes. Write index 12.
+    Slot confirmed on the panel 2026-12-09 (5→6→5)."""
+    return build_write_param(mn, WRITE_IDX_LOW_FREQ_RUN_DURATION, float(minutes), **kwargs)
 
 
 def build_set_circ_pump_run_time(mn: bytes, minutes: float, **kwargs) -> bytes:

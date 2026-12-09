@@ -49,6 +49,7 @@ from custom_components.heiko_heatpump.protocol import (
     build_set_backup_start_delay,
     build_set_reduced_setpoint,
     build_set_reduced_drop,
+    build_set_low_freq_run_duration,
     BACKUP_PRIORITY_LOWER,
     BACKUP_PRIORITY_HIGHER,
     build_write_param,
@@ -309,6 +310,7 @@ class TestBackupAndReducedWrites:
         assert self._decode(build_set_backup_accum(TEST_MN, 110)) == (51, 110.0)
         assert self._decode(build_set_backup_start_delay(TEST_MN, 22)) == (52, 22.0)
         assert self._decode(build_set_reduced_drop(TEST_MN, 3)) == (78, 3.0)
+        assert self._decode(build_set_low_freq_run_duration(TEST_MN, 6)) == (12, 6.0)
 
 
 # ── parse_frame ────────────────────────────────────────────────────────────────

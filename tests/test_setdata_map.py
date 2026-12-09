@@ -60,7 +60,11 @@ def test_dealer_and_unconfirmed_slots_not_mapped():
     assert not FORBIDDEN_IDX & {e[0] for e in _setdata_map()}
 
 
+# Slots exposed as writable number entities instead of read-only sensors.
+NUMBER_ONLY = {"Low_Freq_Run_Duration"}
+
+
 def test_new_slots_have_sensors():
     keys = _sensor_keys()
     for key in NEW_SLOTS.values():
-        assert keys.count(key) == 1
+        assert keys.count(key) == (0 if key in NUMBER_ONLY else 1)

@@ -556,13 +556,6 @@ SENSOR_DESCRIPTIONS: tuple[HeikoSensorEntityDescription, ...] = (
         precision=0,
     ),
     HeikoSensorEntityDescription(
-        key="Low_Freq_Run_Duration",
-        name="Low Frequency Run Duration",
-        native_unit_of_measurement=UnitOfTime.MINUTES,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        precision=0,
-    ),
-    HeikoSensorEntityDescription(
         key="Heating_Setpoint_Max",
         name="Heating Setpoint Limit Max",
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,

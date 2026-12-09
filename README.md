@@ -21,9 +21,9 @@ Write indices were confirmed either by MITM-capturing live cloud→pump traffic,
 - **1 water heater entity** — DHW setpoint (40–60 °C), current water temperature, operation mode
 - **9 switches** — power, heating curve, DHW storage, Anti-Legionella, Vacation Mode, backup-source presence (heating / DHW), reduced setpoint, plus a legacy alias of the DHW backup-heater priority
 - **7 selects** — working mode, circulation pump P0 (type, mode, speed in heating / DHW), priority of the additional heat source vs the internal heater AH (heating / DHW)
-- **24 number entities** — heating and DHW setpoints, heating-curve shift and all 10 curve breakpoints, hysteresis ΔT settings, Anti-Legionella, circulation pump P0 timing, reduced-setpoint drop, backup-source start delay/dependency
+- **25 number entities** — heating and DHW setpoints, heating-curve shift and all 10 curve breakpoints, hysteresis ΔT settings, Anti-Legionella, circulation pump P0 timing, max compressor run time at minimum speed, reduced-setpoint drop, backup-source start delay/dependency
 - **15 binary sensors** — TCP connection, Anti-Legionella running, circuit 2 and lock/timer states (most disabled by default)
-- **74 sensors** — temperatures, pressures, compressor, electrical power, thermal power, COP estimate, working-time counters, 15 read-only installer limits and frost thresholds (diagnostic category) and 35 more parameters that are disabled by default
+- **73 sensors** — temperatures, pressures, compressor, electrical power, thermal power, COP estimate, working-time counters, 14 read-only installer limits and frost thresholds (diagnostic category) and 35 more parameters that are disabled by default
 - **26 HA services** — control every writable parameter from automations
 - **Repairs alert** — raises an issue in Settings → Repairs if the pump stops sending data for 5+ minutes; clears automatically on recovery
 - **Diagnostics** — download all sensor values plus the raw slot tables (`all_floats_realtime`, `all_floats_setdata`, raw hex) as JSON from the device page (host/MN redacted)
@@ -132,6 +132,7 @@ Panel option labels are kept verbatim (Polish) so they match the physical displa
 | Anti-Legionella Finish Time | 43 | 10–240 min | Cycle finish/timeout time |
 | Circulation Pump P0 Run Time | 90 | 1–10 min | Interval-mode run time (installation baseline: 1 min) |
 | Circulation Pump P0 Stop Time | 89 | 5–60 min | Interval-mode stop time (installation baseline: 6 min) |
+| Max Compressor Run Time at Min Speed | 12 | 5–60 min | How long the compressor may run at minimum speed (panel: Settings → 9 Operating modes, page 1/2; factory/installation value 5 min) |
 | Reduced Setpoint Drop/Rise | 78 | 2–10 °C | Drop/rise applied while the reduced setpoint is on. The panel rejects values below 2 °C; factory value 5 °C |
 | Backup Source Start Dependency | 51 | 0–600 | Dependency between the target temperature and the time until the additional source starts (panel row 5, installation value 100) |
 | Backup Source Start Delay | 52 | 5–120 min | Time until the additional source (heater, boiler) is started (panel page 2/2, first row, installation value 20 min) |
@@ -194,7 +195,6 @@ Read-only installer settings (diagnostic category, never written; enabled by def
 | Entity | Data key | Slot | Unit |
 |--------|----------|------|------|
 | DHW / Heating / Cooling Mode Available (raw) | `Mode_DHW_Enabled`, `Mode_Heating_Enabled`, `Mode_Cooling_Enabled` | 5–7 | 0/1 |
-| Low Frequency Run Duration | `Low_Freq_Run_Duration` | 12 | min |
 | Heating Setpoint Limit Max / Min | `Heating_Setpoint_Max`, `Heating_Setpoint_Min` | 13, 14 | °C |
 | Cooling Setpoint Limit Max / Min | `Cooling_Setpoint_Max`, `Cooling_Setpoint_Min` | 15, 16 | °C |
 | Circuit 2 Setpoint Limit Max / Min | `Circuit2_Setpoint_Max`, `Circuit2_Setpoint_Min` | 75, 76 | °C |

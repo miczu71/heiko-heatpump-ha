@@ -3,6 +3,14 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.16.0] - 2026-12-09
+
+### Added
+- **Max Compressor Run Time at Min Speed** number entity (slot 12, 5–60 min): the panel setting "Max czas pracy sprężarki przy minimalnej prędkości obrotowej" (Settings → 9 Operating modes, page 1/2) can now be changed from Home Assistant. The slot was confirmed on the panel (5→6→5 seen in SETDATA).
+
+### Removed
+- The read-only diagnostic sensor `Low Frequency Run Duration` (same slot 12); the new number entity replaces it. Its entity and history are no longer updated.
+
 ## [1.15.2] - 2026-11-10
 
 ### Fixed
