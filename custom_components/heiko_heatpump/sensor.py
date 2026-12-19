@@ -33,6 +33,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DOMAIN
 from .coordinator import HeikoCoordinator
 from .entity import HeikoBaseEntity
+from .protocol import ERROR_CODES, active_error_codes
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -664,6 +665,7 @@ async def async_setup_entry(
     entities.append(HeikoModeSettingEntity(coordinator, mn_str))
     entities.append(HeikoLastSeenSensor(coordinator, mn_str))
     entities.append(HeikoReconnectSensor(coordinator, mn_str))
+    entities.append(HeikoErrorCodesSensor(coordinator, mn_str))
     async_add_entities(entities)
 
 
@@ -743,6 +745,58 @@ class HeikoReconnectSensor(HeikoBaseEntity, SensorEntity):
     @property
     def native_value(self) -> int:
         return self.coordinator.reconnect_count
+
+
+class HeikoErrorCodesSensor(HeikoBaseEntity, SensorEntity):
+    """
+    Number of active pump error codes (0 = no error).
+
+    Attributes: codes (active codes in bit order), descriptions (code → EN text
+    for active codes), err1/err2 (raw uint32 words). Unavailable until a
+    realtime frame carrying Err1/Err2 has been received.
+    """
+
+    _attr_name = "Error Codes"
+    _attr_icon = "mdi:alert-circle-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: HeikoCoordinator, mn_str: str) -> None:
+        super().__init__(coordinator, mn_str, "error_codes")
+
+    def _error_words(self) -> Optional[tuple[int, int]]:
+        data = self.coordinator.data
+        if data is None or "Err1" not in data or "Err2" not in data:
+            return None
+        return int(data["Err1"]), int(data["Err2"])
+
+    def _active_codes(self) -> Optional[list[str]]:
+        words = self._error_words()
+        if words is None:
+            return None
+        return active_error_codes(*words)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._error_words() is not None
+
+    @property
+    def native_value(self) -> Optional[int]:
+        codes = self._active_codes()
+        return None if codes is None else len(codes)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        words = self._error_words()
+        codes = self._active_codes()
+        if words is None or codes is None:
+            return {}
+        descriptions = {code: desc for code, desc in ERROR_CODES if code in codes}
+        return {
+            "codes": codes,
+            "descriptions": descriptions,
+            "err1": words[0],
+            "err2": words[1],
+        }
 
 
 _WORKING_MODE_NAMES: dict[int, str] = {

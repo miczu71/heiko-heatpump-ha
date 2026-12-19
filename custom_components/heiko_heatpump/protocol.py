@@ -342,6 +342,92 @@ def extract_all_floats(payload: bytes) -> dict[int, float]:
 
 # ── Frame building ─────────────────────────────────────────────────────────────
 
+# ── Pump error codes (BLEDY.md §4, §6) ────────────────────────────────────────
+# Err1 = word bits 0–31 (slot 0), Err2 = word bits 32–59 (slot 1).
+# Index i in this tuple == word bit i. Bits ≥ 60 have no code and are ignored.
+ERROR_CODES: tuple[tuple[str, str], ...] = (
+    ("P01", "Main line current protection"),
+    ("P02", "Compressor phase current protection"),
+    ("P03", "IPM module protection"),
+    ("P04", "Compressor oil return protection"),
+    ("P05", "Compressor shut down due to abnormal high/low pressure"),
+    ("P06", "Compressor speed down due to abnormal high pressure"),
+    ("P07", "Compressor preheating"),
+    ("P08", "Compressor discharge temp. too high protection"),
+    ("P09", "Outdoor evaporator coil temp. protection"),
+    ("P10", "AC over high/low voltage protection"),
+    ("P11", "Compressor shut down due to too high/low outdoor temperature"),
+    ("P12", "Compressor speed limit by outdoor Temp."),
+    ("P13", "Water flow too small protection (Monoblock)"),
+    ("E01", "Master and slave communication failure"),
+    ("E02", "Outdoor main control PCB and module communication failure"),
+    ("E03", "Compressor phase current failure (open/short circuit)"),
+    ("E04", "Compressor phase current overload (over-current)"),
+    ("E05", "Compressor driver failure"),
+    ("E06", "Module VDC over high/low voltage failure"),
+    ("E07", "AC current failure"),
+    ("E08", "Outdoor EEPROM failure"),
+    ("F01", "Outdoor outdoor temp. sensor failure - Ta"),
+    ("F02", "Outdoor evaporator coil temp. sensor failure - Tp"),
+    ("F03", "Outdoor gas discharge temp. sensor failure Td"),
+    ("F04", "Outdoor gas return temp. sensor failure - Ts"),
+    ("F05", "Evaporator pressure sensor failure - Ps"),
+    ("F06", "Condenser pressure sensor failure - Pd"),
+    ("F07", "Pressure switch failure"),
+    ("F08", "Water flow switch failure (Monoblock)"),
+    ("F09", "DC fan A failure"),
+    ("F10", "DC fan B failure"),
+    ("F11", "Evaporating pressure failure"),
+    ("F12", "Condensing pressure failure"),
+    ("F13", "Room temperature sensor failure - TR"),
+    ("F14", "Sanitary hot water temperature sensor failure - TW"),
+    ("F15", "Cooling/heating water temperature sensor failure - TC"),
+    ("F16", "Water outlet temperature sensor failure - Tuo"),
+    ("F17", "Water inlet temperature sensor failure - Tui"),
+    ("F18", "Indoor coil temperature sensor failure - Tup"),
+    ("F21", "Mixture valve 1 temperature sensor failure - TV1"),
+    ("F22", "Mixture valve 2 temperature sensor failure - TV2"),
+    ("F25", "Communication failure to indoor controller"),
+    ("F27", "Indoor PCB EEPROM failure"),
+    ("F28", "Water pump PWM signal feedback failure"),
+    ("F29", "Mixing valve 1 failure"),
+    ("F30", "Mixing valve 2 failure"),
+    ("S01", "Condensor coil temp. too low (in cooling)"),
+    ("S02", "Too small water flow rate"),
+    ("S03", "Water flow switch failure"),
+    ("S04", "Communication failure"),
+    ("S05", "Serial port connect error"),
+    ("S06", "Cooling water temp. too low (TC)"),
+    ("S07", "Water outlet temp. too high (Tuo)"),
+    ("S08", "Water Inlet temp. too low (Tui)"),
+    ("S09", "Water outlet temp. too low (Tuo)"),
+    ("S10", "Not enough water flow"),
+    ("S11", "Cooling water outlet temp. too low for 3 times"),
+    ("S12", "Floor curing failed"),
+    ("S13", "4-way valve failure"),
+    ("S14", "3-way valve failure"),
+)
+
+
+def decode_error_words(payload: bytes) -> Optional[tuple[int, int]]:
+    """
+    Return (err1, err2) as unsigned uint32 values from a CMD 0x01 payload.
+
+    Slots 0/1 hold raw uint32 LE words (BLEDY.md §6a), NOT floats.
+    Returns None when the payload is too short to contain both slots.
+    """
+    if len(payload) < PAYLOAD_FLOAT_PREFIX + 8:
+        return None
+    err1, err2 = struct.unpack_from('<II', payload, PAYLOAD_FLOAT_PREFIX)
+    return err1, err2
+
+
+def active_error_codes(err1: int, err2: int) -> list[str]:
+    """Return active pump error codes in bit order; bits ≥ 60 are ignored."""
+    word = (err2 << 32) | err1
+    return [code for i, (code, _desc) in enumerate(ERROR_CODES) if word >> i & 1]
+
+
 def _build_frame(
     target: int,
     mn: bytes,

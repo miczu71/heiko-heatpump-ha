@@ -64,6 +64,7 @@ from .protocol import (
     build_set_reduced_setpoint,
     build_set_reduced_drop,
     extract_all_params,
+    decode_error_words,
     extract_all_floats,
 )
 from .tcp_client import HeikoTCPClient
@@ -476,6 +477,12 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         if not params:
             _LOGGER.warning("CMD 0x01 frame yielded no parameters (payload too short?)")
             return
+
+        # Pump error words (BLEDY.md §6a): raw uint32 slots 0/1, not float-mapped.
+        err_words = decode_error_words(payload)
+        if err_words is not None:
+            params["Err1"] = float(err_words[0])
+            params["Err2"] = float(err_words[1])
 
         # ── Preserve slow-updating values from CMD 0x02 setdata frames ────────
         # These keys are only set when a CMD 0x02 arrives (~3 min). Carry them
