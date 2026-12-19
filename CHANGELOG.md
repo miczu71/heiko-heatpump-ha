@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [1.17.0] - unreleased
+## [1.17.0] - 2026-12-19
 
 ### Added
 - **Error Codes** diagnostic sensor (`sensor.heiko_heat_pump_error_codes`): state is the number of active pump error codes (`0` = no error), unavailable until the first realtime frame. Attributes `codes` (e.g. `["P01", "F16"]`), `descriptions` (English text for the active codes), `err1` and `err2` (raw 32-bit error words). Decoded from realtime slots 0 and 1 (`Err1`, `Err2`).
