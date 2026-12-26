@@ -65,12 +65,7 @@ class HeikoDHWWaterHeater(HeikoBaseEntity, WaterHeaterEntity):
 
     @property
     def current_operation(self) -> str | None:
-        if not self.coordinator.data:
-            return None
-        raw = self.coordinator.data.get("Mode_Setdata")
-        if raw is None:
-            return None
-        return _MODE_TO_OP.get(int(round(raw)), "Standby")
+        return _MODE_TO_OP.get(self.coordinator.operating_mode)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         temp = kwargs.get(ATTR_TEMPERATURE)
@@ -78,6 +73,4 @@ class HeikoDHWWaterHeater(HeikoBaseEntity, WaterHeaterEntity):
             await self.coordinator.async_set_dhw_setpoint(float(temp))
 
     async def async_set_operation_mode(self, operation_mode: str) -> None:
-        mode = _OP_TO_MODE.get(operation_mode)
-        if mode is not None:
-            await self.coordinator.async_set_mode(mode)
+        await self.coordinator.async_set_operating_mode(_OP_TO_MODE[operation_mode])

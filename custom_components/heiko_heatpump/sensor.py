@@ -32,7 +32,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import HeikoCoordinator
-from .entity import HeikoBaseEntity
+from .entity import HeikoBaseEntity, HeikoDiagnosticEntity
 from .protocol import ERROR_CODES, active_error_codes
 
 
@@ -716,7 +716,7 @@ class HeikoWaterPumpEntity(HeikoBaseEntity, SensorEntity):
         return "on" if raw >= 0.5 else "off"
 
 
-class HeikoLastSeenSensor(HeikoBaseEntity, SensorEntity):
+class HeikoLastSeenSensor(HeikoDiagnosticEntity, SensorEntity):
     """Timestamp of the last frame received from the heat pump."""
 
     _attr_name = "Last Seen"
@@ -731,7 +731,7 @@ class HeikoLastSeenSensor(HeikoBaseEntity, SensorEntity):
         return self.coordinator.last_seen
 
 
-class HeikoReconnectSensor(HeikoBaseEntity, SensorEntity):
+class HeikoReconnectSensor(HeikoDiagnosticEntity, SensorEntity):
     """Number of times the TCP client has reconnected since HA started."""
 
     _attr_name = "Reconnect Count"
@@ -812,7 +812,7 @@ _WORKING_MODE_NAMES: dict[int, str] = {
 class HeikoWorkingModeTextEntity(HeikoBaseEntity, SensorEntity):
     """
     Working mode rendered as human-readable text matching the cloud UI labels.
-    Raw value from protocol (index 19, par18): 0–5.
+    Raw value from protocol (realtime index 2, par1): 0–5.
     """
 
     _attr_name = "Working Mode"

@@ -13,18 +13,17 @@ Modes confirmed:
 """
 
 from __future__ import annotations
-import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import HeikoCoordinator
-from .entity import HeikoBaseEntity
+from .entity import HeikoWritableEntity
 from .protocol import (
     MODE_STANDBY, MODE_HEATING, MODE_COOLING, MODE_DHW, MODE_AUTO,
     CIRC_PUMP_TYPE_VARIABLE, CIRC_PUMP_TYPE_CONSTANT,
@@ -32,8 +31,6 @@ from .protocol import (
     CIRC_PUMP_SPEED_HIGH, CIRC_PUMP_SPEED_MEDIUM, CIRC_PUMP_SPEED_LOW,
     BACKUP_PRIORITY_LOWER, BACKUP_PRIORITY_HIGHER,
 )
-
-_LOGGER = logging.getLogger(__name__)
 
 # Human label → protocol mode value
 _OPTIONS: dict[str, int] = {
@@ -156,12 +153,13 @@ async def async_setup_entry(
     ])
 
 
-class HeikoModeSelectEntity(HeikoBaseEntity, SelectEntity):
+class HeikoModeSelectEntity(HeikoWritableEntity, SelectEntity):
     """
     Dropdown select for heat pump working mode.
-    Reads from WorkingMode sensor (index 2, par1).
-    Writes to mode register (index 3) — also turns power on if currently off.
-    Selecting 'Standby' turns the pump off (writes power index 0 → 0.0).
+
+    Reads the mode setting and the power state from setdata frames.
+    'Standby' means the pump is powered off; any other option turns it on and
+    sets the mode.
     """
 
     _attr_name    = "Working Mode"
@@ -170,52 +168,21 @@ class HeikoModeSelectEntity(HeikoBaseEntity, SelectEntity):
 
     def __init__(self, coordinator: HeikoCoordinator, mn_str: str) -> None:
         super().__init__(coordinator, mn_str, "mode_select")
-        self._optimistic: str | None = None
+
+    def _reported_value(self) -> str | None:
+        return _VALUE_TO_LABEL.get(self.coordinator.operating_mode)
 
     @property
     def current_option(self) -> str | None:
-        if self._optimistic is not None:
-            return self._optimistic
-        if not self.coordinator.data:
-            return None
-        # Mode_Setdata comes from CMD 0x02 setdata (par4 convention: 0=Standby,
-        # 1=Heating, 2=Cooling, 3=DHW, 4=Auto) — same values as _OPTIONS above.
-        wm = self.coordinator.data.get("Mode_Setdata")
-        if wm is None:
-            return None
-        return _VALUE_TO_LABEL.get(int(round(wm)))
+        return self._shown_value()
 
     async def async_select_option(self, option: str) -> None:
-        mode_val = _OPTIONS.get(option)
-        if mode_val is None:
-            _LOGGER.error("Unknown mode option: %s", option)
-            return
-
-        self._optimistic = option
-        self.async_write_ha_state()
-        try:
-            if mode_val == MODE_STANDBY:
-                # Turn power off — pump enters standby
-                await self.coordinator.async_set_power(False)
-            else:
-                # Ensure power is on, then set mode
-                await self.coordinator.async_set_power(True)
-                await self.coordinator.async_set_mode(mode_val)
-        except Exception:
-            _LOGGER.exception("Failed to set mode to %s", option)
-            self._optimistic = None
-            self.async_write_ha_state()
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        # Clear optimistic only once the live WorkingMode value is populated.
-        # This avoids a brief flicker if the pump takes a cycle to confirm.
-        if self.coordinator.data and self.coordinator.data.get("Mode_Setdata") is not None:
-            self._optimistic = None
-        self.async_write_ha_state()
+        await self._async_write(
+            option, lambda: self.coordinator.async_set_operating_mode(_OPTIONS[option])
+        )
 
 
-class HeikoSelectEntity(HeikoBaseEntity, SelectEntity):
+class HeikoSelectEntity(HeikoWritableEntity, SelectEntity):
     """A generic dropdown select entity that reads from and writes to the
     heat pump, driven by a HeikoSelectEntityDescription. Used for the
     circulation pump P0 controls (Etap 7) — see _CIRC_PUMP_DESCS above."""
@@ -232,36 +199,18 @@ class HeikoSelectEntity(HeikoBaseEntity, SelectEntity):
         self._attr_options = list(desc.options.keys())
         self._desc = desc
         self._value_to_label = {v: k for k, v in desc.options.items()}
-        self._optimistic: str | None = None
 
-    @property
-    def current_option(self) -> str | None:
-        if self._optimistic is not None:
-            return self._optimistic
+    def _reported_value(self) -> str | None:
         if not self.coordinator.data:
             return None
         raw = self.coordinator.data.get(self._desc.read_key)
-        if raw is None:
-            return None
-        return self._value_to_label.get(int(round(raw)))
+        return None if raw is None else self._value_to_label.get(round(raw))
+
+    @property
+    def current_option(self) -> str | None:
+        return self._shown_value()
 
     async def async_select_option(self, option: str) -> None:
-        value = self._desc.options.get(option)
-        if value is None:
-            _LOGGER.error("Unknown option for %s: %s", self._attr_name, option)
-            return
-
-        self._optimistic = option
-        self.async_write_ha_state()
-        try:
-            await self._desc.write(self.coordinator, value)
-        except Exception:
-            _LOGGER.exception("Failed to set %s to %s", self._attr_name, option)
-            self._optimistic = None
-            self.async_write_ha_state()
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        if self.coordinator.data and self.coordinator.data.get(self._desc.read_key) is not None:
-            self._optimistic = None
-        self.async_write_ha_state()
+        await self._async_write(
+            option, lambda: self._desc.write(self.coordinator, self._desc.options[option])
+        )

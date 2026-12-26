@@ -8,21 +8,18 @@ setdata frame arrives (~3 min after connection).
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature, UnitOfTime
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import HeikoCoordinator
-from .entity import HeikoBaseEntity
-
-_LOGGER = logging.getLogger(__name__)
+from .entity import HeikoWritableEntity
 
 
 @dataclass(frozen=True)
@@ -61,8 +58,8 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         read_key="Heating_Setpoint_NoCurve",
         write=lambda coord, v: coord.async_set_heating_setpoint(v),
         available_when=lambda coord: (
-            coord.data is not None
-            and round(coord.data.get("HeatingCurve_State", 0)) == 0
+            # Unknown until the first setdata frame: treat as unavailable.
+            bool(coord.data) and coord.data.get("HeatingCurve_State") == 0
         ),
     ),
     HeikoNumberEntityDescription(
@@ -261,7 +258,7 @@ async def async_setup_entry(
     ])
 
 
-class HeikoNumberEntity(HeikoBaseEntity, NumberEntity):
+class HeikoNumberEntity(HeikoWritableEntity, NumberEntity):
     """A numeric control entity that reads from and writes to the heat pump."""
 
     _attr_mode = NumberMode.BOX
@@ -280,7 +277,6 @@ class HeikoNumberEntity(HeikoBaseEntity, NumberEntity):
         self._attr_native_step = desc.step
         self._attr_native_unit_of_measurement = desc.unit
         self._desc = desc
-        self._optimistic: float | None = None
 
     @property
     def available(self) -> bool:
@@ -290,35 +286,19 @@ class HeikoNumberEntity(HeikoBaseEntity, NumberEntity):
             return self._desc.available_when(self.coordinator)
         return True
 
+    def _reported_value(self) -> float | None:
+        if not self._desc.read_key or not self.coordinator.data:
+            return None
+        val = self.coordinator.data.get(self._desc.read_key)
+        return None if val is None else round(val, 1)
+
     @property
     def native_value(self) -> float | None:
-        val = self._optimistic
-        if val is None:
-            if not self._desc.read_key or not self.coordinator.data:
-                return None
-            val = self.coordinator.data.get(self._desc.read_key)
-        if val is None:
-            return None
-        if self._attr_native_step == 1.0:
-            return int(val)
+        val = self._shown_value()
+        if val is not None and self._attr_native_step == 1.0:
+            return round(val)
         return val
 
     async def async_set_native_value(self, value: float) -> None:
         value = max(self._attr_native_min_value, min(self._attr_native_max_value, value))
-        self._optimistic = value
-        self.async_write_ha_state()
-        try:
-            await self._desc.write(self.coordinator, value)
-        except Exception:
-            _LOGGER.exception("Failed to set %s to %.1f", self._attr_name, value)
-            self._optimistic = None
-            self.async_write_ha_state()
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        # Only clear optimistic once coordinator has a confirmed readback.
-        # DHW_Setpoint comes from CMD 0x02 (~3 min), not CMD 0x01 (30s).
-        if self._desc.read_key and self.coordinator.data:
-            if self.coordinator.data.get(self._desc.read_key) is not None:
-                self._optimistic = None
-        self.async_write_ha_state()
+        await self._async_write(round(value, 1), lambda: self._desc.write(self.coordinator, value))

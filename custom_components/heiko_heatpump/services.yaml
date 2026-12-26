@@ -4,11 +4,11 @@ set_dhw_setpoint:
   fields:
     temperature:
       name: Temperature
-      description: Target temperature in °C (40–60).
+      description: Target temperature in °C (16–60).
       required: true
       selector:
         number:
-          min: 40
+          min: 16
           max: 60
           step: 1
           unit_of_measurement: "°C"
@@ -101,16 +101,16 @@ set_dhw_storage:
 
 set_curve_parallel:
   name: Set Heating Curve Parallel Shift
-  description: Shift the entire heating curve up or down by a fixed offset (−9 to +9 °C).
+  description: Shift the entire heating curve up or down by a fixed offset (−3 to +3 °C).
   fields:
     shift:
       name: Shift
-      description: Parallel shift value in °C (−9 to +9).
+      description: Parallel shift value in °C (−3 to +3).
       required: true
       selector:
         number:
-          min: -9
-          max: 9
+          min: -3
+          max: 3
           step: 1
           unit_of_measurement: "°C"
 
@@ -150,11 +150,11 @@ set_dhw_restart_delta:
   fields:
     delta:
       name: Delta
-      description: ΔT in °C (1–15).
+      description: ΔT in °C (2–15).
       required: true
       selector:
         number:
-          min: 1
+          min: 2
           max: 15
           step: 1
           unit_of_measurement: "°C"
@@ -198,12 +198,12 @@ set_curve_water_temp:
           step: 1
     temperature:
       name: Temperature
-      description: Target water temperature in °C (15–60).
+      description: Target water temperature in °C (20–55).
       required: true
       selector:
         number:
-          min: 15
-          max: 60
+          min: 20
+          max: 55
           step: 1
           unit_of_measurement: "°C"
 
@@ -220,45 +220,45 @@ set_anti_leg_program:
 
 set_anti_leg_setpoint:
   name: Set Anti-Legionella Setpoint
-  description: Set the target temperature for the Anti-Legionella cycle (40–70 °C).
+  description: Set the target temperature for the Anti-Legionella cycle (60–70 °C).
   fields:
     temperature:
       name: Temperature
-      description: Target temperature in °C (40–70). Typical legionella kill temperature is 70°C.
+      description: Target temperature in °C (60–70). Typical legionella kill temperature is 70°C.
       required: true
       selector:
         number:
-          min: 40
+          min: 60
           max: 70
           step: 1
           unit_of_measurement: "°C"
 
 set_anti_leg_duration:
   name: Set Anti-Legionella Duration
-  description: Set how long the pump holds the Anti-Legionella setpoint temperature (1–120 min).
+  description: Set how long the pump holds the Anti-Legionella setpoint temperature (5–60 min).
   fields:
     minutes:
       name: Duration
-      description: Duration in minutes (1–120).
+      description: Duration in minutes (5–60).
       required: true
       selector:
         number:
-          min: 1
-          max: 120
+          min: 5
+          max: 60
           step: 1
           unit_of_measurement: "min"
 
 set_anti_leg_finish:
   name: Set Anti-Legionella Finish Time
-  description: Set the Anti-Legionella cycle finish/timeout time (1–240 min).
+  description: Set the Anti-Legionella cycle finish/timeout time (10–240 min).
   fields:
     minutes:
       name: Finish time
-      description: Finish time in minutes (1–240).
+      description: Finish time in minutes (10–240).
       required: true
       selector:
         number:
-          min: 1
+          min: 10
           max: 240
           step: 1
           unit_of_measurement: "min"
@@ -335,11 +335,11 @@ set_backup_start_delay:
   fields:
     minutes:
       name: Delay
-      description: Delay in minutes (1–120).
+      description: Delay in minutes (5–120).
       required: true
       selector:
         number:
-          min: 1
+          min: 5
           max: 120
           step: 1
           unit_of_measurement: "min"

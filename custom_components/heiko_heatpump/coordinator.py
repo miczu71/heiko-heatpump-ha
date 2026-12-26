@@ -27,6 +27,7 @@ from .protocol import (
     HeatPumpFrame,
     CMD_REALTIME,
     CMD_SETPARAMS,
+    MODE_STANDBY,
     build_ack_realtime,
     build_ack_setparams,
     build_request_realtime,
@@ -237,7 +238,10 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         self._last_seen: datetime | None = None
         self._reconnect_count: int = 0
         self._ever_connected: bool = False
+        self._started_at: datetime = dt_util.utcnow()
         self._issue_active: bool = False
+        # False until the first frame clears an issue left over from a previous run.
+        self._issue_checked: bool = False
 
         # ── Discovery/diagnostic state (Etap 1) ─────────────────────────────
         # Full, unfiltered float tables per frame type — everything the pump
@@ -259,6 +263,7 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
     async def async_stop(self) -> None:
         """Stop the TCP client. Called from async_unload_entry."""
         await self._client.stop()
+        self._clear_not_responding_issue()
 
     @property
     def connected(self) -> bool:
@@ -325,7 +330,9 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
             else:
                 self._ever_connected = True
         _LOGGER.info("Heat pump bridge connection: %s", "connected" if is_connected else "disconnected")
-        self.async_set_updated_data(self._latest_data)
+        # Only refresh the diagnostic entities: a (re)connected or lost socket says
+        # nothing about the age of the pump data.
+        self.async_update_listeners()
 
     # ── DataUpdateCoordinator override ────────────────────────────────────────
 
@@ -336,43 +343,52 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         The actual data arrives via _on_frame() callback, which calls
         async_set_updated_data() to push to entities immediately.
 
-        This method returns the most recently seen data so that the coordinator
-        does not report a failure when the pump is merely slow to respond.
+        Returns the most recently seen data while it is younger than
+        _STALE_THRESHOLD, so a slow reply or a short reconnect does not make the
+        entities unavailable. Older data is reported as a failed update.
         """
-        if not self._client.connected:
-            raise UpdateFailed("Not connected to heat pump bridge")
+        # Before the first frame, age counts from the start of the integration.
+        age = dt_util.utcnow() - (self._last_seen or self._started_at)
+        stale = age > _STALE_THRESHOLD
+        if stale and not self._issue_active:
+            self._create_not_responding_issue(age)
 
-        now = dt_util.utcnow()
-        if self._last_seen is not None:
-            age = now - self._last_seen
-            if age > _STALE_THRESHOLD and not self._issue_active:
-                async_create_issue(
-                    self.hass,
-                    DOMAIN,
-                    _ISSUE_ID,
-                    is_fixable=False,
-                    severity=IssueSeverity.WARNING,
-                    translation_key=_ISSUE_ID,
-                    translation_placeholders={
-                        "minutes": str(int(age.total_seconds() / 60)),
-                        "last_seen": self._last_seen.astimezone().strftime("%H:%M:%S"),
-                    },
-                )
-                self._issue_active = True
-            elif age < POLL_INTERVAL:
-                # Pump pushed data recently — skip the active poll
-                return self._latest_data or {}
+        if self._latest_data and age < POLL_INTERVAL:
+            # Pump pushed data recently — skip the active poll
+            return self._latest_data
 
-        poll_frame = build_request_realtime(self._mn)
-        ok = await self._client.send(poll_frame)
-        if not ok:
-            raise UpdateFailed("Failed to send poll request to heat pump")
+        if self._client.connected:
+            await self._client.send(build_request_realtime(self._mn))
 
-        # Return last known data; entities will be updated again when the reply arrives
         if not self._latest_data:
             raise UpdateFailed("No data received from heat pump yet")
+        if stale:
+            raise UpdateFailed(f"No data received for {int(age.total_seconds() / 60)} min")
 
+        # Short gap: keep the last known data; the reply arrives via _on_frame().
         return self._latest_data
+
+    def _create_not_responding_issue(self, age: timedelta) -> None:
+        async_create_issue(
+            self.hass,
+            DOMAIN,
+            _ISSUE_ID,
+            is_fixable=False,
+            severity=IssueSeverity.WARNING,
+            translation_key=_ISSUE_ID,
+            translation_placeholders={
+                "minutes": str(int(age.total_seconds() / 60)),
+                "last_seen": (
+                    dt_util.as_local(self._last_seen).strftime("%H:%M:%S")
+                    if self._last_seen else "–"
+                ),
+            },
+        )
+        self._issue_active = True
+
+    def _clear_not_responding_issue(self) -> None:
+        async_delete_issue(self.hass, DOMAIN, _ISSUE_ID)
+        self._issue_active = False
 
     # ── Frame dispatch ────────────────────────────────────────────────────────
 
@@ -384,9 +400,9 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         """
         self._last_seen = dt_util.utcnow()
         self._frame_counts[frame.command] = self._frame_counts.get(frame.command, 0) + 1
-        if self._issue_active:
-            async_delete_issue(self.hass, DOMAIN, _ISSUE_ID)
-            self._issue_active = False
+        if self._issue_active or not self._issue_checked:
+            self._clear_not_responding_issue()
+            self._issue_checked = True
         if frame.command == CMD_REALTIME:
             await self._handle_realtime(frame)
         elif frame.command == CMD_SETPARAMS:
@@ -442,7 +458,7 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
                 self._latest_data[key] = new_val
                 changed_keys.append(key)
 
-        if changed_keys:
+        if changed_keys or not self.last_update_success:
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug("CMD 0x02 setdata updated: %s", changed_keys)
             self.async_set_updated_data(self._latest_data)
@@ -523,9 +539,10 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
 
         # Only notify entities when at least one value actually changed.
         # In standby the pump still pushes every 30s with identical readings.
+        # After an outage notify always, so the entities become available again.
         changed = params != self._latest_data
         self._latest_data = params
-        if changed:
+        if changed or not self.last_update_success:
             self.async_set_updated_data(params)
 
         # Send acknowledgement back to the unit (CMD 0x03)
@@ -546,6 +563,23 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         """
         await self._send_write(build_set_mode(self._mn, mode),
                                f"Mode → {mode}")
+
+    @property
+    def operating_mode(self) -> int | None:
+        """Mode setting as a MODE_* constant; MODE_STANDBY when powered off."""
+        data = self.data or {}
+        if data.get("Power_State") == 0:
+            return MODE_STANDBY
+        mode = data.get("Mode_Setdata")
+        return None if mode is None else round(mode)
+
+    async def async_set_operating_mode(self, mode: int) -> None:
+        """MODE_STANDBY powers the pump off; other modes power it on first."""
+        if mode == MODE_STANDBY:
+            await self.async_set_power(False)
+            return
+        await self.async_set_power(True)
+        await self.async_set_mode(mode)
 
     async def async_set_dhw_setpoint(self, setpoint_celsius: float) -> None:
         """Set DHW (hot water) target temperature. Write index 54."""

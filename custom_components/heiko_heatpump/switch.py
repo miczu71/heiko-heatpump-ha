@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import HeikoCoordinator
-from .entity import HeikoBaseEntity
-
-_LOGGER = logging.getLogger(__name__)
+from .entity import HeikoWritableEntity
 
 
 @dataclass(frozen=True)
@@ -122,12 +119,11 @@ async def async_setup_entry(
     ])
 
 
-class HeikoSwitchEntity(HeikoBaseEntity, SwitchEntity):
+class HeikoSwitchEntity(HeikoWritableEntity, SwitchEntity):
     """Generic switch entity for Heiko heat pump boolean settings.
 
     State is read back from CMD 0x02 setdata frames (via coordinator.data).
-    Optimistic state is applied immediately on write and cleared once the
-    coordinator receives a confirming setdata frame with the new value.
+    See HeikoWritableEntity for how a written state is confirmed.
     """
 
     def __init__(
@@ -140,50 +136,23 @@ class HeikoSwitchEntity(HeikoBaseEntity, SwitchEntity):
         self._attr_name = desc.name
         self._attr_icon = desc.icon
         self._desc = desc
-        self._optimistic_state: bool | None = None
 
-    @property
-    def is_on(self) -> bool | None:
-        if self._optimistic_state is not None:
-            return self._optimistic_state
+    def _reported_value(self) -> bool | None:
         v = self.coordinator.data.get(self._desc.read_key) if self.coordinator.data else None
         if v is None:
             return None
-        raw_on = round(v) == 1
-        return (not raw_on) if self._desc.inverted else raw_on
+        return (round(v) == 1) != self._desc.inverted
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._shown_value()
 
     @property
     def assumed_state(self) -> bool:
-        return self._optimistic_state is not None
+        return self._pending is not None
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        self._optimistic_state = True
-        self.async_write_ha_state()
-        try:
-            await self._desc.write(self.coordinator, True)
-        except Exception:
-            _LOGGER.exception("Failed to turn on %s", self._attr_name)
-            self._optimistic_state = None
-            self.async_write_ha_state()
+        await self._async_write(True, lambda: self._desc.write(self.coordinator, True))
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        self._optimistic_state = False
-        self.async_write_ha_state()
-        try:
-            await self._desc.write(self.coordinator, False)
-        except Exception:
-            _LOGGER.exception("Failed to turn off %s", self._attr_name)
-            self._optimistic_state = None
-            self.async_write_ha_state()
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        # Clear optimistic state once coordinator.data reflects the expected value
-        if self._optimistic_state is not None and self.coordinator.data:
-            v = self.coordinator.data.get(self._desc.read_key)
-            if v is not None:
-                raw_on = round(v) == 1
-                actual = (not raw_on) if self._desc.inverted else raw_on
-                if actual == self._optimistic_state:
-                    self._optimistic_state = None
-        self.async_write_ha_state()
+        await self._async_write(False, lambda: self._desc.write(self.coordinator, False))
