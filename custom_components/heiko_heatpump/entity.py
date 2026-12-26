@@ -63,6 +63,7 @@ class HeikoWritableEntity(HeikoBaseEntity):
     """
 
     _pending: Any = None
+    _pending_setdata_count = 0  # setdata frames received before the write
     _pending_unsub: CALLBACK_TYPE | None = None
 
     def _reported_value(self) -> Any:
@@ -75,6 +76,7 @@ class HeikoWritableEntity(HeikoBaseEntity):
     async def _async_write(self, value: Any, write: Callable[[], Awaitable[None]]) -> None:
         self._clear_pending()
         self._pending = value
+        self._pending_setdata_count = self.coordinator.setdata_count
         unsub = async_call_later(self.hass, WRITE_CONFIRM_TIMEOUT, self._write_timed_out)
         self._pending_unsub = unsub
         self.async_write_ha_state()
@@ -109,7 +111,11 @@ class HeikoWritableEntity(HeikoBaseEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        if self._pending is not None and self._reported_value() == self._pending:
+        if (
+            self._pending is not None
+            and self.coordinator.setdata_count > self._pending_setdata_count
+            and self._reported_value() == self._pending
+        ):
             self._clear_pending()
         super()._handle_coordinator_update()
 

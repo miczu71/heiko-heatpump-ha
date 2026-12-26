@@ -126,6 +126,12 @@ class HeikoOptionsFlow(config_entries.OptionsFlow):
             mn_str = user_input[CONF_MN].strip()
             try:
                 mn = parse_mn(mn_str)
+                stored_mn = self._entry.data[CONF_MN]
+                # Entity unique IDs contain the stored spelling: keep it if the MN is the same.
+                if mn == parse_mn(stored_mn):
+                    mn_str = stored_mn
+                else:
+                    mn_str = mn.hex().upper()
             except ValueError:
                 errors[CONF_MN] = "invalid_mn"
             else:
@@ -134,7 +140,7 @@ class HeikoOptionsFlow(config_entries.OptionsFlow):
                     data={
                         CONF_HOST:      user_input[CONF_HOST].strip(),
                         CONF_PORT:      int(user_input[CONF_PORT]),
-                        CONF_MN:        mn.hex().upper(),
+                        CONF_MN:        mn_str,
                         CONF_FLOW_RATE: float(user_input[CONF_FLOW_RATE]),
                         CONF_DEBUG_SLOT_LOGGING: bool(user_input[CONF_DEBUG_SLOT_LOGGING]),
                         CONF_POWER_ENTITY: user_input.get(CONF_POWER_ENTITY, ""),

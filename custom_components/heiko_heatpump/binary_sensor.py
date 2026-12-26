@@ -182,6 +182,9 @@ class HeikoAntiLegRunningSensor(HeikoBaseEntity, BinarySensorEntity):
     It is inferred from three readings: the programme is enabled (setdata), the
     pump is heating DHW (WorkingMode=1) and its current water target is above the
     normal DHW setpoint. In a normal DHW cycle the two are equal.
+
+    Limitation: with the DHW setpoint at or above the anti-legionella target the
+    two cycles cannot be told apart and the sensor stays off.
     """
 
     _attr_device_class = BinarySensorDeviceClass.RUNNING

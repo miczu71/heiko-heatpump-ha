@@ -287,7 +287,7 @@ All services address every configured heat pump.
 |---------|-----------|-------------|
 | `heiko_heatpump.set_dhw_setpoint` | `temperature` (16–60 °C) | Set DHW target temperature |
 | `heiko_heatpump.set_heating_setpoint` | `temperature` (15–55 °C) | Set heating water target (only effective with the heating curve off) |
-| `heiko_heatpump.set_mode` | `mode` (standby/heating/cooling/dhw/auto or 0–4) | Set working mode |
+| `heiko_heatpump.set_mode` | `mode` (standby/heating/cooling/dhw/auto or 0–4) | Set the mode only; does not switch the power (unlike the *Working Mode* select) |
 | `heiko_heatpump.set_power` | `power` (true/false) | Turn pump on or off |
 | `heiko_heatpump.set_heating_curve` | `enabled` (true/false) | Enable/disable weather curve |
 | `heiko_heatpump.set_hbh` | `enabled` (true/false) | Legacy: writes slot 50 (`true` = "lower than AH"). Prefer `set_backup_priority_dhw` |

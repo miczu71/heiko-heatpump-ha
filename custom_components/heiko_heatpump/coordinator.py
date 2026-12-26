@@ -238,9 +238,10 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         self._last_seen: datetime | None = None
         self._reconnect_count: int = 0
         self._ever_connected: bool = False
-        self._started_at: datetime = dt_util.utcnow()
+        # Time of the last realtime frame, or of the start before the first one.
+        self._realtime_at: datetime = dt_util.utcnow()
         self._issue_active: bool = False
-        # False until the first frame clears an issue left over from a previous run.
+        # False until the first realtime frame clears an issue left over from a previous run.
         self._issue_checked: bool = False
 
         # ── Discovery/diagnostic state (Etap 1) ─────────────────────────────
@@ -291,6 +292,11 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
     @property
     def reconnect_count(self) -> int:
         return self._reconnect_count
+
+    @property
+    def setdata_count(self) -> int:
+        """Number of setdata frames received so far."""
+        return self._frame_counts.get(CMD_SETPARAMS, 0)
 
     @property
     def crc_error_count(self) -> int:
@@ -351,8 +357,7 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         _STALE_THRESHOLD, so a slow reply or a short reconnect does not make the
         entities unavailable. Older data is reported as a failed update.
         """
-        # Before the first frame, age counts from the start of the integration.
-        age = dt_util.utcnow() - (self._last_seen or self._started_at)
+        age = self._realtime_age
         stale = age > _STALE_THRESHOLD
         if stale and not self._issue_active:
             self._create_not_responding_issue(age)
@@ -371,6 +376,10 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
 
         # Short gap: keep the last known data; the reply arrives via _on_frame().
         return self._latest_data
+
+    @property
+    def _realtime_age(self) -> timedelta:
+        return dt_util.utcnow() - self._realtime_at
 
     def _create_not_responding_issue(self, age: timedelta) -> None:
         async_create_issue(
@@ -404,9 +413,6 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         """
         self._last_seen = dt_util.utcnow()
         self._frame_counts[frame.command] = self._frame_counts.get(frame.command, 0) + 1
-        if self._issue_active or not self._issue_checked:
-            self._clear_not_responding_issue()
-            self._issue_checked = True
         if frame.command == CMD_REALTIME:
             await self._handle_realtime(frame)
         elif frame.command == CMD_SETPARAMS:
@@ -462,7 +468,8 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
                 self._latest_data[key] = new_val
                 changed_keys.append(key)
 
-        if changed_keys or not self.last_update_success:
+        # Settings alone must not present old measurements as current ones.
+        if changed_keys and self._realtime_age <= _STALE_THRESHOLD:
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug("CMD 0x02 setdata updated: %s", changed_keys)
             self.async_set_updated_data(self._latest_data)
@@ -497,6 +504,11 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         if not params:
             _LOGGER.warning("CMD 0x01 frame yielded no parameters (payload too short?)")
             return
+
+        self._realtime_at = dt_util.utcnow()
+        if self._issue_active or not self._issue_checked:
+            self._clear_not_responding_issue()
+            self._issue_checked = True
 
         # Pump error words (BLEDY.md §6a): raw uint32 slots 0/1, not float-mapped.
         err_words = decode_error_words(payload)

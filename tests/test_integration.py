@@ -173,6 +173,16 @@ async def test_writing_the_current_value_does_not_warn(hass, pump, freezer, capl
     assert state(hass, "number", "curve_parallel").state == "0"
 
 
+async def test_reversed_write_is_not_confirmed_by_an_older_reading(hass, pump):
+    await call(hass, "number", "set_value", "curve_parallel", value=2)
+    await call(hass, "number", "set_value", "curve_parallel", value=0)
+    await pump.push_realtime(_5=30)
+    pump.setdata[HC_PARALLEL] = 2  # answer to the first write
+    await pump.push_setdata()
+    await hass.async_block_till_done()
+    assert state(hass, "number", "curve_parallel").state == "0"
+
+
 async def test_second_write_restarts_the_timeout(hass, pump, freezer):
     await call(hass, "number", "set_value", "curve_parallel", value=2)
     await advance(hass, freezer, 60)
@@ -250,7 +260,14 @@ async def test_long_silence_makes_entities_unavailable(hass, pump, freezer, conn
     await hass.async_block_till_done()
     assert state(hass, "number", "dhw_setpoint").state == "unavailable"
 
-    # An identical frame does
+    # Settings alone do not either: the measurements would still be old
+    pump.setdata[HC_PARALLEL] = 1
+    await pump.push_setdata()
+    await hass.async_block_till_done()
+    assert state(hass, "number", "dhw_setpoint").state == "unavailable"
+    assert issue(hass) is not None
+
+    # An identical realtime frame does
     await pump.push_realtime()
     await hass.async_block_till_done()
     assert state(hass, "number", "dhw_setpoint").state == "49"
@@ -325,6 +342,22 @@ async def test_options_flow_opens_and_saves(hass, entry, pump):
     await hass.async_block_till_done()
     assert result["type"] == "create_entry"
     assert entry.data["mn"] == MN
+
+
+async def test_options_flow_keeps_the_stored_mn_spelling(hass):
+    """Entries stored with spaces worked before; their unique IDs must not change."""
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        "host": "192.0.2.1", "port": 8899, "mn": "A1 B2 C3 D4 E5 F6"})
+    entry.add_to_hass(hass)
+    with patch(CLIENT, FakeClient):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        await hass.config_entries.options.async_configure(result["flow_id"], {
+            "host": "192.0.2.1", "port": 8899, "mn": MN,
+            "flow_rate_lps": 0.3, "debug_slot_logging": False})
+        await hass.async_block_till_done()
+        assert entry.data["mn"] == "A1 B2 C3 D4 E5 F6"
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_old_entry_with_dashes_starts(hass):
