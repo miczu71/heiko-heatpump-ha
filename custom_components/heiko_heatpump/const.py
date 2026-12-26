@@ -23,3 +23,27 @@ DEFAULT_DEBUG_SLOT_LOGGING = False
 # Device info
 MANUFACTURER   = "Heiko / Neoheat / ECOtouch"
 MODEL          = "Heat Pump (USR-W600 bridge)"
+
+# Writable ranges (min, max), shared by the entities and the services;
+# services.yaml repeats them (tests/test_number_ranges.py keeps it in step).
+# The pump silently ignores a value outside its own limits, so these must never
+# be wider than the limits it enforces.
+LIMITS: dict[str, tuple[float, float]] = {
+    "heating_setpoint": (15, 55),
+    "dhw_setpoint": (16, 60),
+    "curve_parallel": (-3, 3),  # -4 was rejected by the pump
+    "heating_stops_dt": (1, 15),
+    "heating_restarts_dt": (1, 15),
+    "dhw_restart_dt": (2, 15),
+    "curve_amb": (-25, 20),
+    "curve_water": (20, 55),  # the parameter list says 25, but pumps run with points at 23-24
+    "anti_leg_setpoint": (60, 70),
+    "anti_leg_duration": (5, 60),
+    "anti_leg_finish": (10, 240),
+    "circ_pump_run_time": (1, 10),
+    "circ_pump_stop_time": (5, 60),
+    "low_freq_run_duration": (5, 60),
+    "reduced_setpoint_drop": (2, 10),
+    "backup_accum_value": (0, 600),
+    "backup_start_delay": (5, 120),
+}

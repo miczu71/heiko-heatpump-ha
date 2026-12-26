@@ -32,11 +32,14 @@ _LOGGER = logging.getLogger(__name__)
 # Two header directions are used on the wire:
 #   unit → server: 0xAA 0x55
 #   server → unit: 0x55 0xAA
-# CRC rules differ between the two directions — see _build_frame / parse_frame.
+# The CRC rule is the same in both directions — see _build_frame / parse_frame.
 FRAME_HEADER_UNIT_TO_SERVER = bytes([0xAA, 0x55])
 FRAME_HEADER_SERVER_TO_UNIT = bytes([0x55, 0xAA])
 FRAME_HEADER   = FRAME_HEADER_UNIT_TO_SERVER   # backwards-compat alias
 FRAME_END      = 0x3A
+# Longest content_len accepted by FrameBuffer. The longest known frame (setdata)
+# declares 555; a larger value means a corrupted length field.
+MAX_CONTENT_LEN = 1024
 CMD_REALTIME   = 0x01   # unit → server: realtime sensor data (every ~30 s)
 CMD_SETPARAMS  = 0x02   # unit → server: set-parameter snapshot (every ~3 min)
 CMD_ACK_RT     = 0x03   # server → unit: acknowledge realtime data
@@ -187,6 +190,17 @@ _compute_crc = crc16_modbus
 
 
 # ── Frame parsing ──────────────────────────────────────────────────────────────
+def parse_mn(mn_str: str) -> bytes:
+    """
+    Parse an MN such as "A1B2C3D4E5F6", "a1:b2:…" or "A1-B2-…" to 6 bytes.
+    Raises ValueError on invalid input.
+    """
+    mn_clean = mn_str.replace(":", "").replace("-", "").replace(" ", "")
+    if len(mn_clean) != 12:
+        raise ValueError(f"MN must be 12 hex characters (6 bytes), got {len(mn_clean)}")
+    return bytes.fromhex(mn_clean)
+
+
 @dataclass
 class HeatPumpFrame:
     target: int
@@ -202,7 +216,8 @@ def parse_frame(raw: bytes) -> Optional[HeatPumpFrame]:
     Parse a complete raw frame from the TCP bridge into a HeatPumpFrame.
 
     Returns None if the frame is malformed (wrong header, too short, etc.).
-    Logs a warning (but still returns the frame) if CRC does not match.
+    Logs a warning if the CRC does not match and returns the frame with
+    crc_ok=False; HeikoTCPClient drops such frames.
     """
     # Minimum frame: header(2)+target(1)+MN(6)+devID(1)+len(2)+cmd(1)+crc(2)+end(1) = 16
     if len(raw) < 16:
@@ -257,7 +272,7 @@ def parse_frame(raw: bytes) -> Optional[HeatPumpFrame]:
     if not crc_ok:
         _LOGGER.warning(
             "CRC mismatch: received 0x%04X, computed 0x%04X (xor 0x%04X; "
-            "cmd=0x%02X, %s, payload=%d B). Frame is still processed.",
+            "cmd=0x%02X, %s, payload=%d B).",
             recv_crc, computed_crc, recv_crc ^ computed_crc, command,
             "server->unit" if is_server_to_unit else "unit->server",
             len(payload),
@@ -526,17 +541,12 @@ def build_write_param(
     """
     Build CMD 0x05: server writes a parameter value to the unit.
 
-    The payload format for CMD 0x05 is assumed to be:
+    Payload format of CMD 0x05:
       - 2-byte parameter index (LE uint16)
       - 4-byte IEEE 754 float value (LE)
 
-    ⚠ NOTE: The exact CMD 0x05 payload format is inferred from the protocol family.
-      Monitor raw traffic when writing to verify. The unit should respond immediately.
-
-    Common use cases:
-      build_write_param(mn, 38, 45.0)  → set Setpoint to 45°C
-      build_write_param(mn, 39, 1.0)   → turn unit ON
-      build_write_param(mn, 39, 0.0)   → turn unit OFF
+    param_index is one of the WRITE_IDX_* constants below. The unit does not
+    report a rejected value; it answers an accepted one with a setdata frame.
     """
     payload = struct.pack('<H', param_index) + struct.pack('<f', value)
     return _build_frame(
@@ -656,7 +666,7 @@ def build_set_vacation_mode(mn: bytes, on: bool, **kwargs) -> bytes:
 
 
 def build_set_curve_parallel(mn: bytes, shift: float, **kwargs) -> bytes:
-    """Heating curve parallel shift. Write index 120. Range −9 to +9. Confirmed MITM."""
+    """Heating curve parallel shift. Write index 120. The pump rejects values outside −3 to +3. Confirmed MITM."""
     return build_write_param(mn, WRITE_IDX_CURVE_PARALLEL, float(shift), **kwargs)
 
 
@@ -876,52 +886,38 @@ class FrameBuffer:
 
     def _extract_frames(self) -> list[bytes]:
         frames: list[bytes] = []
-        while True:
-            frame = self._try_extract_one()
-            if frame is None:
-                break
+        while (frame := self._try_extract_one()) is not None:
             frames.append(frame)
         return frames
 
     def _try_extract_one(self) -> Optional[bytes]:
         buf = self._buf
 
-        # Scan for earliest valid header (AA 55 = unit→server, 55 AA = server→unit).
-        # Using bytearray.find() is O(n) vs. the pop(0) loop which was O(n²).
-        aa55  = buf.find(b'\xAA\x55')
-        h55aa = buf.find(b'\x55\xAA')
-        candidates = [i for i in (aa55, h55aa) if i >= 0]
-        if not candidates:
-            # No header found; cap buffer to 8 KiB to bound growth on garbage input
-            if len(buf) > 8192:
-                del buf[:-1]
-            return None
-        header_pos = min(candidates)
-        if header_pos > 0:
-            del buf[:header_pos]  # discard garbage before the header
+        while True:
+            # Scan for earliest valid header (AA 55 = unit→server, 55 AA = server→unit).
+            candidates = [i for i in (buf.find(b'\xAA\x55'), buf.find(b'\x55\xAA')) if i >= 0]
+            if not candidates:
+                # No header found; cap buffer to 8 KiB to bound growth on garbage input
+                if len(buf) > 8192:
+                    del buf[:-1]
+                return None
+            del buf[:min(candidates)]  # discard garbage before the header
 
-        # Need at least 13 bytes to read content_len
-        if len(buf) < 13:
-            return None
+            # Need at least 13 bytes to read content_len
+            if len(buf) < 13:
+                return None
 
-        # Parse content_len from bytes 10-11 (LE uint16)
-        content_len = struct.unpack_from('<H', buf, 10)[0]
-        payload_len = content_len - 1  # subtract command byte
+            # content_len (LE uint16) counts the command byte plus the payload
+            content_len = struct.unpack_from('<H', buf, 10)[0]
+            if 1 <= content_len <= MAX_CONTENT_LEN:
+                # header(2)+target(1)+MN(6)+devID(1)+len(2) + content + crc(2)+end(1)
+                total = 12 + content_len + 3
+                if len(buf) < total:
+                    return None  # not enough data yet
+                if buf[total - 1] == FRAME_END:
+                    candidate = bytes(buf[:total])
+                    del buf[:total]
+                    return candidate
 
-        # Total frame size: header(13) + payload + crc(2) + end(1)
-        total = 13 + payload_len + 3
-        if len(buf) < total:
-            return None  # not enough data yet
-
-        # Extract candidate frame
-        candidate = bytes(buf[:total])
-
-        # Validate end byte
-        if candidate[-1] != FRAME_END:
-            # Not a valid frame at this position; skip one byte and retry
-            buf.pop(0)
-            return None
-
-        # Consume the frame from buffer
-        del buf[:total]
-        return candidate
+            # Not a valid frame at this position; skip one byte and look further
+            del buf[0]

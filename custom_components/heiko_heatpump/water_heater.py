@@ -13,7 +13,7 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, LIMITS
 from .coordinator import HeikoCoordinator
 from .entity import HeikoBaseEntity
 from .protocol import MODE_STANDBY, MODE_HEATING, MODE_COOLING, MODE_DHW, MODE_AUTO
@@ -43,8 +43,7 @@ class HeikoDHWWaterHeater(HeikoBaseEntity, WaterHeaterEntity):
 
     _attr_name = "DHW"
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_min_temp = 40.0
-    _attr_max_temp = 60.0
+    _attr_min_temp, _attr_max_temp = LIMITS["dhw_setpoint"]
     _attr_target_temperature_step = 1.0
     _attr_operation_list = OPERATION_LIST
     _attr_supported_features = (

@@ -25,6 +25,9 @@ _BACKOFF_INITIAL = 1.0    # seconds
 _BACKOFF_FACTOR  = 2.0
 _BACKOFF_MAX     = 60.0   # cap at 1 minute
 
+_SEND_TIMEOUT  = 10.0
+_CLOSE_TIMEOUT = 5.0
+
 
 class HeikoTCPClient:
     """
@@ -54,10 +57,17 @@ class HeikoTCPClient:
         self._stopping  = False
         self._connected = False
         self._buffer    = FrameBuffer()
+        self._crc_errors = 0
+        self._outage_logged = False
 
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def crc_errors(self) -> int:
+        """Number of frames dropped because of a wrong CRC."""
+        return self._crc_errors
 
     async def start(self) -> None:
         """Start the background connection loop."""
@@ -70,7 +80,7 @@ class HeikoTCPClient:
         if self._writer:
             try:
                 self._writer.close()
-                await self._writer.wait_closed()
+                await asyncio.wait_for(self._writer.wait_closed(), _CLOSE_TIMEOUT)
             except Exception:
                 pass
         if self._task:
@@ -85,19 +95,26 @@ class HeikoTCPClient:
         Send raw frame bytes to the heat pump.
         Returns True on success, False if not connected.
         """
-        if not self._connected or self._writer is None:
+        writer = self._writer
+        if not self._connected or writer is None or writer.is_closing():
             _LOGGER.warning("Cannot send: not connected to %s:%d", self._host, self._port)
             return False
         try:
-            self._writer.write(frame_bytes)
-            await self._writer.drain()
+            writer.write(frame_bytes)
+            await asyncio.wait_for(writer.drain(), _SEND_TIMEOUT)
             return True
-        except Exception as exc:
-            _LOGGER.error("Send failed: %s", exc)
-            self._connected = False
+        except (OSError, TimeoutError) as exc:
+            self._log_outage("Send failed: %r", exc)
+            # Ends the receive loop, which reports the disconnect and reconnects.
+            writer.transport.abort()
             return False
 
     # ── Internal ──────────────────────────────────────────────────────────────
+
+    def _log_outage(self, msg: str, *args: Any) -> None:
+        """Warn once per outage; repeats go to debug until a valid frame arrives."""
+        _LOGGER.log(logging.DEBUG if self._outage_logged else logging.WARNING, msg, *args)
+        self._outage_logged = True
 
     async def _connection_loop(self) -> None:
         """
@@ -129,8 +146,8 @@ class HeikoTCPClient:
             except asyncio.CancelledError:
                 break
             except (OSError, asyncio.TimeoutError) as exc:
-                _LOGGER.warning(
-                    "Connection to %s:%d failed: %s. Retrying in %.0f s …",
+                self._log_outage(
+                    "Connection to %s:%d failed: %r. Retrying in %.0f s …",
                     self._host, self._port, exc, backoff,
                 )
             except Exception as exc:
@@ -165,10 +182,10 @@ class HeikoTCPClient:
                 data = await asyncio.wait_for(reader.read(512), timeout=90.0)
             except asyncio.TimeoutError:
                 # No data for 90 s — heat pump sends every 30 s so this is abnormal
-                _LOGGER.warning("No data received for 90 s, reconnecting …")
+                self._log_outage("No data received for 90 s, reconnecting …")
                 return  # triggers reconnect in outer loop
             except Exception as exc:
-                _LOGGER.warning("Read error: %s", exc)
+                self._log_outage("Read error: %r", exc)
                 return
 
             if not data:
@@ -180,7 +197,10 @@ class HeikoTCPClient:
 
             for raw in raw_frames:
                 frame = parse_frame(raw)
-                if frame is not None:
+                if frame is not None and not frame.crc_ok:
+                    self._crc_errors += 1  # parse_frame() has logged the mismatch
+                elif frame is not None:
+                    self._outage_logged = False
                     try:
                         await self._on_frame(frame)
                     except Exception as exc:

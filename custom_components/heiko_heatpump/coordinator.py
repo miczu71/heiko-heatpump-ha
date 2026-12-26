@@ -292,6 +292,10 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
     def reconnect_count(self) -> int:
         return self._reconnect_count
 
+    @property
+    def crc_error_count(self) -> int:
+        return self._client.crc_errors
+
     # ── Discovery/diagnostic accessors (Etap 1, used by diagnostics.py) ────
 
     @property

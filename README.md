@@ -18,14 +18,14 @@ Write indices were confirmed either by MITM-capturing live cloud→pump traffic,
 
 ## Features
 
-- **1 water heater entity** — DHW setpoint (40–60 °C), current water temperature, operation mode
+- **1 water heater entity** — DHW setpoint (16–60 °C), current water temperature, operation mode
 - **9 switches** — power, heating curve, DHW storage, Anti-Legionella, Vacation Mode, backup-source presence (heating / DHW), reduced setpoint, plus a legacy alias of the DHW backup-heater priority
 - **7 selects** — working mode, circulation pump P0 (type, mode, speed in heating / DHW), priority of the additional heat source vs the internal heater AH (heating / DHW)
 - **25 number entities** — heating and DHW setpoints, heating-curve shift and all 10 curve breakpoints, hysteresis ΔT settings, Anti-Legionella, circulation pump P0 timing, max compressor run time at minimum speed, reduced-setpoint drop, backup-source start delay/dependency
 - **15 binary sensors** — TCP connection, Anti-Legionella running, circuit 2 and lock/timer states (most disabled by default)
 - **73 sensors** — temperatures, pressures, compressor, electrical power, thermal power, COP estimate, working-time counters, 14 read-only installer limits and frost thresholds (diagnostic category) and 35 more parameters that are disabled by default
 - **26 HA services** — control every writable parameter from automations
-- **Repairs alert** — raises an issue in Settings → Repairs if the pump stops sending data for 5+ minutes; clears automatically on recovery
+- **Repairs alert** — raises an issue in Settings → Repairs if no data arrives from the pump for 5+ minutes; the entities become unavailable until data returns, and the alert clears automatically
 - **Diagnostics** — download all sensor values plus the raw slot tables (`all_floats_realtime`, `all_floats_setdata`, raw hex) as JSON from the device page (host/MN redacted)
 - **Slot logging** — optional `debug_slot_logging` option logs every changed slot at INFO level (handy when mapping a new parameter)
 - **Options flow** — edit host, port, MN, flow rate, slot logging and an optional external power meter for COP after setup
@@ -40,6 +40,8 @@ Write indices were confirmed either by MITM-capturing live cloud→pump traffic,
 Should also work with Neoheat and ECOtouch models using the same USR-W600 bridge.
 
 ## Installation
+
+Requires Home Assistant 2025.11 or newer.
 
 ### HACS (recommended)
 
@@ -85,7 +87,7 @@ Entity IDs are built by HA from the device name and the entity name below. Names
 ### Water Heater
 | Entity | Description |
 |--------|-------------|
-| DHW | Target = DHW setpoint (40–60 °C), current = water outlet temp (Tw), operation mode (Standby / Heating / Cooling / DHW / Auto) |
+| DHW | Target = DHW setpoint (16–60 °C), current = water outlet temp (Tw), operation mode (Standby / Heating / Cooling / DHW / Auto) |
 
 ### Switches
 
@@ -105,7 +107,7 @@ Entity IDs are built by HA from the device name and the entity name below. Names
 
 | Entity | Write index | Options | Description |
 |--------|-------------|---------|-------------|
-| Working Mode | 3 | Standby / Heating / Cooling / DHW / Auto | Direct mode control |
+| Working Mode | 3 | Standby / Heating / Cooling / DHW / Auto | Standby = pump powered off; any other option powers it on and sets the mode |
 | Backup Priority (Heating) | 48 | Niższe / Wyższe dla grzałki wewnętrznej AH | Priority of the additional source vs AH when assisting heating (panel row 2) |
 | Backup Priority (DHW) | 50 | Niższe / Wyższe dla grzałki wewnętrznej AH | Priority of the DHW additional source vs AH (panel row 4) |
 | Circulation Pump P0 Type | 86 | Pompa sterowana płynnie / Stałe obroty pompy | Variable (PWM) vs. constant-speed control of the internal circulation pump |
@@ -117,16 +119,18 @@ Panel option labels are kept verbatim (Polish) so they match the physical displa
 
 ### Numbers
 
+A value written from Home Assistant (number, select or switch) is shown until the pump reports it back, normally within 10 seconds. If the pump does not confirm it within 90 seconds, the entity returns to the pump's value and a warning is logged. A write that cannot be sent fails the service call.
+
 | Entity | Write index | Range | Description |
 |--------|-------------|-------|-------------|
 | Heating Setpoint | 37 | 15–55 °C | Heating water target **without** curve. Unavailable while the heating curve is on (the pump ignores it then) |
 | DHW Setpoint | 54 | 16–60 °C | Domestic hot water target temperature |
-| HC Parallel | 120 | −9…+9 °C | Heating curve parallel shift |
+| HC Parallel | 120 | −3…+3 °C | Heating curve parallel shift (the pump rejects larger values) |
 | Heating Stops ΔT | 19 | 1–15 °C | Water ΔT above setpoint at which heating/cooling stops |
 | Heating Restarts ΔT | 20 | 1–15 °C | Water ΔT below setpoint at which heating/cooling restarts |
 | DHW Restart ΔT | 55 | 2–15 °C | DHW temperature drop that triggers reheating |
 | HC Amb 1–5 | 24–28 | −25…+20 °C | Ambient temperature breakpoints of the heating curve |
-| HC Water 1–5 | 29–33 | 25–55 °C | Target water temperature breakpoints of the heating curve |
+| HC Water 1–5 | 29–33 | 20–55 °C | Target water temperature breakpoints of the heating curve |
 | Anti-Legionella Setpoint | 41 | 60–70 °C | Temperature the water must reach during the legionella cycle |
 | Anti-Legionella Duration | 42 | 5–60 min | How long the pump holds the setpoint |
 | Anti-Legionella Finish Time | 43 | 10–240 min | Cycle finish/timeout time |
@@ -281,7 +285,7 @@ All services address every configured heat pump.
 
 | Service | Parameters | Description |
 |---------|-----------|-------------|
-| `heiko_heatpump.set_dhw_setpoint` | `temperature` (40–60 °C) | Set DHW target temperature |
+| `heiko_heatpump.set_dhw_setpoint` | `temperature` (16–60 °C) | Set DHW target temperature |
 | `heiko_heatpump.set_heating_setpoint` | `temperature` (15–55 °C) | Set heating water target (only effective with the heating curve off) |
 | `heiko_heatpump.set_mode` | `mode` (standby/heating/cooling/dhw/auto or 0–4) | Set working mode |
 | `heiko_heatpump.set_power` | `power` (true/false) | Turn pump on or off |
@@ -289,22 +293,22 @@ All services address every configured heat pump.
 | `heiko_heatpump.set_hbh` | `enabled` (true/false) | Legacy: writes slot 50 (`true` = "lower than AH"). Prefer `set_backup_priority_dhw` |
 | `heiko_heatpump.set_dhw_storage` | `enabled` (true/false) | Enable/disable DHW storage |
 | `heiko_heatpump.set_vacation_mode` | `enabled` (true/false) | Enable/disable Vacation Mode |
-| `heiko_heatpump.set_curve_parallel` | `shift` (−9…+9) | Parallel-shift the heating curve |
+| `heiko_heatpump.set_curve_parallel` | `shift` (−3…+3) | Parallel-shift the heating curve |
 | `heiko_heatpump.set_heating_stops_delta` | `delta` (1–15 °C) | Set heating/cooling stop ΔT |
 | `heiko_heatpump.set_heating_restarts_delta` | `delta` (1–15 °C) | Set heating/cooling restart ΔT |
-| `heiko_heatpump.set_dhw_restart_delta` | `delta` (1–15 °C) | Set DHW restart ΔT |
+| `heiko_heatpump.set_dhw_restart_delta` | `delta` (2–15 °C) | Set DHW restart ΔT |
 | `heiko_heatpump.set_curve_ambient_temp` | `point` (1–5), `temperature` (−25…+20 °C) | Set one ambient breakpoint of the heating curve |
-| `heiko_heatpump.set_curve_water_temp` | `point` (1–5), `temperature` (15–60 °C) | Set one water-temp breakpoint of the heating curve |
+| `heiko_heatpump.set_curve_water_temp` | `point` (1–5), `temperature` (20–55 °C) | Set one water-temp breakpoint of the heating curve |
 | `heiko_heatpump.set_anti_leg_program` | `enabled` (true/false) | Enable/disable the Anti-Legionella programme |
-| `heiko_heatpump.set_anti_leg_setpoint` | `temperature` (40–70 °C) | Set legionella kill temperature |
-| `heiko_heatpump.set_anti_leg_duration` | `minutes` (1–120) | Set how long to hold the setpoint |
-| `heiko_heatpump.set_anti_leg_finish` | `minutes` (1–240) | Set cycle finish/timeout time |
+| `heiko_heatpump.set_anti_leg_setpoint` | `temperature` (60–70 °C) | Set legionella kill temperature |
+| `heiko_heatpump.set_anti_leg_duration` | `minutes` (5–60) | Set how long to hold the setpoint |
+| `heiko_heatpump.set_anti_leg_finish` | `minutes` (10–240) | Set cycle finish/timeout time |
 | `heiko_heatpump.set_backup_heating` | `enabled` (true/false) | Additional heat source present when heating (slot 47) |
 | `heiko_heatpump.set_backup_priority_heating` | `priority` (0 = lower than AH, 1 = higher) | Priority of the additional source when heating (slot 48) |
 | `heiko_heatpump.set_backup_dhw` | `enabled` (true/false) | Additional heat source present for DHW (slot 49) |
 | `heiko_heatpump.set_backup_priority_dhw` | `priority` (0 = lower than AH, 1 = higher) | Priority of the DHW additional source (slot 50) |
 | `heiko_heatpump.set_backup_accum` | `value` (0–600) | Start dependency of the additional source (slot 51) |
-| `heiko_heatpump.set_backup_start_delay` | `minutes` (1–120) | Time until the additional source starts (slot 52) |
+| `heiko_heatpump.set_backup_start_delay` | `minutes` (5–120) | Time until the additional source starts (slot 52) |
 | `heiko_heatpump.set_reduced_setpoint` | `enabled` (true/false) | Reduced setpoint on/off (slot 77) |
 | `heiko_heatpump.set_reduced_drop` | `temperature` (2–10 °C) | Reduced-setpoint drop/rise (slot 78) |
 
@@ -333,7 +337,8 @@ Standalone scripts, not used by the integration. All require `--host YOUR_W600_I
 ## Running tests
 
 ```bash
-python -m pytest tests
+pip install -r tests/requirements.txt   # Python 3.14
+python -m pytest
 ```
 
-No HA installation required — the tests load `protocol.py` and `calc.py`, and read `coordinator.py`, `sensor.py`, `number.py` and the translation files as source.
+With plain `pytest` and no Home Assistant installed, only the protocol, calculation and source-consistency tests run.

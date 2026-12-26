@@ -17,7 +17,7 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, LIMITS
 from .coordinator import HeikoCoordinator
 from .entity import HeikoWritableEntity
 
@@ -27,8 +27,7 @@ class HeikoNumberEntityDescription:
     key: str
     name: str
     icon: str
-    min_value: float
-    max_value: float
+    limits: tuple[float, float]  # (min, max), from const.LIMITS
     step: float
     unit: str
     read_key: str | None
@@ -37,8 +36,6 @@ class HeikoNumberEntityDescription:
     # setpoint is only meaningful when the heating curve is off (the pump
     # ignores it otherwise). None means always available.
     available_when: Callable[[HeikoCoordinator], bool] | None = None
-
-
 
 
 _BASE_DESCS: list[HeikoNumberEntityDescription] = [
@@ -53,7 +50,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="heating_setpoint",
         name="Heating Setpoint",
         icon="mdi:radiator",
-        min_value=15.0, max_value=55.0, step=1.0,
+        limits=LIMITS["heating_setpoint"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="Heating_Setpoint_NoCurve",
         write=lambda coord, v: coord.async_set_heating_setpoint(v),
@@ -66,7 +63,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="dhw_setpoint",
         name="DHW Setpoint",
         icon="mdi:water-boiler",
-        min_value=16.0, max_value=60.0, step=1.0,
+        limits=LIMITS["dhw_setpoint"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="DHW_Setpoint",
         write=lambda coord, v: coord.async_set_dhw_setpoint(v),
@@ -75,7 +72,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="curve_parallel",
         name="HC Parallel",
         icon="mdi:chart-line",
-        min_value=-9.0, max_value=9.0, step=1.0,
+        limits=LIMITS["curve_parallel"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="Curve_Parallel",
         write=lambda coord, v: coord.async_set_curve_parallel(v),
@@ -84,7 +81,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="heating_stops_dt",
         name="Heating Stops ΔT",
         icon="mdi:thermometer-chevron-up",
-        min_value=1.0, max_value=15.0, step=1.0,
+        limits=LIMITS["heating_stops_dt"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="Heating_Stops_DT",
         write=lambda coord, v: coord.async_set_heating_stops_dt(v),
@@ -93,7 +90,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="heating_restarts_dt",
         name="Heating Restarts ΔT",
         icon="mdi:thermometer-chevron-down",
-        min_value=1.0, max_value=15.0, step=1.0,
+        limits=LIMITS["heating_restarts_dt"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="Heating_Restarts_DT",
         write=lambda coord, v: coord.async_set_heating_restarts_dt(v),
@@ -102,7 +99,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="dhw_restart_dt",
         name="DHW Restart ΔT",
         icon="mdi:thermometer-water",
-        min_value=2.0, max_value=15.0, step=1.0,
+        limits=LIMITS["dhw_restart_dt"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="DHW_Restart_DT",
         write=lambda coord, v: coord.async_set_dhw_restart_dt(v),
@@ -112,7 +109,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="anti_leg_setpoint",
         name="Anti-Legionella Setpoint",
         icon="mdi:thermometer-high",
-        min_value=60.0, max_value=70.0, step=1.0,
+        limits=LIMITS["anti_leg_setpoint"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="Anti_Leg_Setpoint",
         write=lambda coord, v: coord.async_set_anti_leg_setpoint(v),
@@ -121,7 +118,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="anti_leg_duration",
         name="Anti-Legionella Duration",
         icon="mdi:timer",
-        min_value=5.0, max_value=60.0, step=1.0,
+        limits=LIMITS["anti_leg_duration"], step=1.0,
         unit=UnitOfTime.MINUTES,
         read_key="Anti_Leg_Duration",
         write=lambda coord, v: coord.async_set_anti_leg_duration(v),
@@ -130,7 +127,7 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
         key="anti_leg_finish",
         name="Anti-Legionella Finish Time",
         icon="mdi:timer-check",
-        min_value=10.0, max_value=240.0, step=1.0,
+        limits=LIMITS["anti_leg_finish"], step=1.0,
         unit=UnitOfTime.MINUTES,
         read_key="Anti_Leg_Finish",
         write=lambda coord, v: coord.async_set_anti_leg_finish(v),
@@ -138,14 +135,13 @@ _BASE_DESCS: list[HeikoNumberEntityDescription] = [
 ]
 
 # Heating curve ambient and water temperature breakpoints (points 1–5).
-# Water range 25–55 °C is the controller's own limit for curve points.
 _CURVE_DESCS: list[HeikoNumberEntityDescription] = [
     *(
         HeikoNumberEntityDescription(
             key=f"curve_amb_{pt}",
             name=f"HC Amb {pt}",
             icon="mdi:thermometer-lines",
-            min_value=-25.0, max_value=20.0, step=1.0,
+            limits=LIMITS["curve_amb"], step=1.0,
             unit=UnitOfTemperature.CELSIUS,
             read_key=f"Curve_Amb_{pt}",
             write=lambda coord, v, _pt=pt: coord.async_set_curve_amb(_pt, v),
@@ -157,7 +153,7 @@ _CURVE_DESCS: list[HeikoNumberEntityDescription] = [
             key=f"curve_water_{pt}",
             name=f"HC Water {pt}",
             icon="mdi:water-thermometer",
-            min_value=25.0, max_value=55.0, step=1.0,
+            limits=LIMITS["curve_water"], step=1.0,
             unit=UnitOfTemperature.CELSIUS,
             read_key=f"Curve_Water_{pt}",
             write=lambda coord, v, _pt=pt: coord.async_set_curve_water(_pt, v),
@@ -177,7 +173,7 @@ _CIRC_PUMP_DESCS: list[HeikoNumberEntityDescription] = [
         key="circ_pump_run_time",
         name="Circulation Pump P0 Run Time",
         icon="mdi:timer-play",
-        min_value=1.0, max_value=10.0, step=1.0,
+        limits=LIMITS["circ_pump_run_time"], step=1.0,
         unit=UnitOfTime.MINUTES,
         read_key="Circ_Pump_Run_Time",
         write=lambda coord, v: coord.async_set_circ_pump_run_time(v),
@@ -186,7 +182,7 @@ _CIRC_PUMP_DESCS: list[HeikoNumberEntityDescription] = [
         key="circ_pump_stop_time",
         name="Circulation Pump P0 Stop Time",
         icon="mdi:timer-pause",
-        min_value=5.0, max_value=60.0, step=1.0,
+        limits=LIMITS["circ_pump_stop_time"], step=1.0,
         unit=UnitOfTime.MINUTES,
         read_key="Circ_Pump_Stop_Time",
         write=lambda coord, v: coord.async_set_circ_pump_stop_time(v),
@@ -202,7 +198,7 @@ _COMPRESSOR_DESCS: list[HeikoNumberEntityDescription] = [
         key="low_freq_run_duration",
         name="Max Compressor Run Time at Min Speed",
         icon="mdi:timer-sand",
-        min_value=5.0, max_value=60.0, step=1.0,
+        limits=LIMITS["low_freq_run_duration"], step=1.0,
         unit=UnitOfTime.MINUTES,
         read_key="Low_Freq_Run_Duration",
         write=lambda coord, v: coord.async_set_low_freq_run_duration(v),
@@ -220,7 +216,7 @@ _BACKUP_DESCS: list[HeikoNumberEntityDescription] = [
         key="reduced_setpoint_drop",
         name="Reduced Setpoint Drop/Rise",
         icon="mdi:thermometer-minus",
-        min_value=2.0, max_value=10.0, step=1.0,
+        limits=LIMITS["reduced_setpoint_drop"], step=1.0,
         unit=UnitOfTemperature.CELSIUS,
         read_key="Reduced_Setpoint_Drop",
         write=lambda coord, v: coord.async_set_reduced_drop(v),
@@ -229,7 +225,7 @@ _BACKUP_DESCS: list[HeikoNumberEntityDescription] = [
         key="backup_accum_value",
         name="Backup Source Start Dependency",
         icon="mdi:timer-cog",
-        min_value=0.0, max_value=600.0, step=1.0,
+        limits=LIMITS["backup_accum_value"], step=1.0,
         unit="",
         read_key="Backup_HBH_Accum_Value",
         write=lambda coord, v: coord.async_set_backup_accum(v),
@@ -238,7 +234,7 @@ _BACKUP_DESCS: list[HeikoNumberEntityDescription] = [
         key="backup_start_delay",
         name="Backup Source Start Delay",
         icon="mdi:timer-sand",
-        min_value=5.0, max_value=120.0, step=1.0,
+        limits=LIMITS["backup_start_delay"], step=1.0,
         unit=UnitOfTime.MINUTES,
         read_key="Backup_HWTBH_Temp_Rise_Interval",
         write=lambda coord, v: coord.async_set_backup_start_delay(v),
@@ -272,8 +268,7 @@ class HeikoNumberEntity(HeikoWritableEntity, NumberEntity):
         super().__init__(coordinator, mn_str, desc.key)
         self._attr_name = desc.name
         self._attr_icon = desc.icon
-        self._attr_native_min_value = desc.min_value
-        self._attr_native_max_value = desc.max_value
+        self._attr_native_min_value, self._attr_native_max_value = desc.limits
         self._attr_native_step = desc.step
         self._attr_native_unit_of_measurement = desc.unit
         self._desc = desc

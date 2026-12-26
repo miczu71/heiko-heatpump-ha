@@ -31,12 +31,13 @@ from .const import (
     CONF_MN,
     CONF_FLOW_RATE,
     DEFAULT_FLOW_RATE,
+    LIMITS,
     CONF_DEBUG_SLOT_LOGGING,
     DEFAULT_DEBUG_SLOT_LOGGING,
     CONF_POWER_ENTITY,
 )
 from .coordinator import HeikoCoordinator
-from .protocol import MODE_STANDBY, MODE_HEATING, MODE_COOLING, MODE_DHW, MODE_AUTO
+from .protocol import MODE_STANDBY, MODE_HEATING, MODE_COOLING, MODE_DHW, MODE_AUTO, parse_mn
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,6 +50,11 @@ _MODE_NAMES: dict[str, int] = {
     "dhw":     MODE_DHW,
     "auto":    MODE_AUTO,
 }
+
+
+def _in_limits(key: str) -> vol.All:
+    low, high = LIMITS[key]
+    return vol.All(vol.Coerce(float), vol.Range(min=low, max=high))
 
 
 def _all_coordinators(hass: HomeAssistant) -> list[HeikoCoordinator]:
@@ -170,13 +176,13 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "set_dhw_setpoint", set_dhw_setpoint,
         schema=vol.Schema({
-            vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=40, max=60)),
+            vol.Required("temperature"): _in_limits("dhw_setpoint"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_heating_setpoint", set_heating_setpoint,
         schema=vol.Schema({
-            vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=15, max=55)),
+            vol.Required("temperature"): _in_limits("heating_setpoint"),
         }),
     )
     hass.services.async_register(
@@ -195,16 +201,16 @@ def _register_services(hass: HomeAssistant) -> None:
                                  schema=_priority_schema)
     hass.services.async_register(
         DOMAIN, "set_backup_accum", set_backup_accum,
-        schema=vol.Schema({vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(min=0, max=600))}),
+        schema=vol.Schema({vol.Required("value"): _in_limits("backup_accum_value")}),
     )
     hass.services.async_register(
         DOMAIN, "set_backup_start_delay", set_backup_start_delay,
-        schema=vol.Schema({vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(min=1, max=120))}),
+        schema=vol.Schema({vol.Required("minutes"): _in_limits("backup_start_delay")}),
     )
     hass.services.async_register(DOMAIN, "set_reduced_setpoint", set_reduced_setpoint, schema=_bool_schema)
     hass.services.async_register(
         DOMAIN, "set_reduced_drop", set_reduced_drop,
-        schema=vol.Schema({vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=2, max=10))}),
+        schema=vol.Schema({vol.Required("temperature"): _in_limits("reduced_setpoint_drop")}),
     )
     hass.services.async_register(
         DOMAIN, "set_mode", set_mode,
@@ -234,39 +240,39 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "set_curve_parallel", set_curve_parallel,
         schema=vol.Schema({
-            vol.Required("shift"): vol.All(vol.Coerce(float), vol.Range(min=-9, max=9)),
+            vol.Required("shift"): _in_limits("curve_parallel"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_heating_stops_delta", set_heating_stops_delta,
         schema=vol.Schema({
-            vol.Required("delta"): vol.All(vol.Coerce(float), vol.Range(min=1, max=15)),
+            vol.Required("delta"): _in_limits("heating_stops_dt"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_heating_restarts_delta", set_heating_restarts_delta,
         schema=vol.Schema({
-            vol.Required("delta"): vol.All(vol.Coerce(float), vol.Range(min=1, max=15)),
+            vol.Required("delta"): _in_limits("heating_restarts_dt"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_dhw_restart_delta", set_dhw_restart_delta,
         schema=vol.Schema({
-            vol.Required("delta"): vol.All(vol.Coerce(float), vol.Range(min=1, max=15)),
+            vol.Required("delta"): _in_limits("dhw_restart_dt"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_curve_ambient_temp", set_curve_ambient_temp,
         schema=vol.Schema({
             vol.Required("point"): vol.All(int, vol.Range(min=1, max=5)),
-            vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=-25, max=20)),
+            vol.Required("temperature"): _in_limits("curve_amb"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_curve_water_temp", set_curve_water_temp,
         schema=vol.Schema({
             vol.Required("point"): vol.All(int, vol.Range(min=1, max=5)),
-            vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=15, max=60)),
+            vol.Required("temperature"): _in_limits("curve_water"),
         }),
     )
     hass.services.async_register(
@@ -276,55 +282,21 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "set_anti_leg_setpoint", set_anti_leg_setpoint,
         schema=vol.Schema({
-            vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=40, max=70)),
+            vol.Required("temperature"): _in_limits("anti_leg_setpoint"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_anti_leg_duration", set_anti_leg_duration,
         schema=vol.Schema({
-            vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(min=1, max=120)),
+            vol.Required("minutes"): _in_limits("anti_leg_duration"),
         }),
     )
     hass.services.async_register(
         DOMAIN, "set_anti_leg_finish", set_anti_leg_finish,
         schema=vol.Schema({
-            vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(min=1, max=240)),
+            vol.Required("minutes"): _in_limits("anti_leg_finish"),
         }),
     )
-
-
-async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """
-    Back-fill config entry keys added after some entries were created.
-
-    Etap 0 (2026-09) added flow_rate_lps to the options flow schema, but the
-    entry created before that change has no such key in entry.data — it works
-    today only because async_setup_entry() falls back to DEFAULT_FLOW_RATE at
-    read time. This migration makes that fallback permanent/visible in the
-    stored entry instead of relying on the runtime default forever, and does
-    the same for debug_slot_logging (added in Etap 1).
-    """
-    if entry.version != 1:
-        # Unknown future major version — do not attempt to migrate.
-        return False
-
-    new_data = dict(entry.data)
-    added: list[str] = []
-    if CONF_FLOW_RATE not in new_data:
-        new_data[CONF_FLOW_RATE] = DEFAULT_FLOW_RATE
-        added.append(CONF_FLOW_RATE)
-    if CONF_DEBUG_SLOT_LOGGING not in new_data:
-        new_data[CONF_DEBUG_SLOT_LOGGING] = DEFAULT_DEBUG_SLOT_LOGGING
-        added.append(CONF_DEBUG_SLOT_LOGGING)
-
-    if added:
-        hass.config_entries.async_update_entry(entry, data=new_data)
-        _LOGGER.info(
-            "Migrated Heiko Heat Pump config entry %s: back-filled %s",
-            entry.entry_id, ", ".join(added),
-        )
-
-    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -336,8 +308,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     debug_slot_logging = bool(entry.data.get(CONF_DEBUG_SLOT_LOGGING, DEFAULT_DEBUG_SLOT_LOGGING))
     power_entity = entry.data.get(CONF_POWER_ENTITY, "")
 
-    # Parse MN hex string → 6 bytes
-    mn = bytes.fromhex(mn_str)
+    mn = parse_mn(mn_str)
 
     coordinator = HeikoCoordinator(
         hass, host, port, mn,

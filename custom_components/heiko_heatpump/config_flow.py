@@ -25,28 +25,20 @@ from .const import (
     DEFAULT_DEBUG_SLOT_LOGGING,
     CONF_POWER_ENTITY,
 )
+from .protocol import parse_mn
 
 _LOGGER = logging.getLogger(__name__)
+
+_FLOW_RATE = vol.All(vol.Coerce(float), vol.Range(min=0.01))
 
 STEP_USER_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST, default=DEFAULT_HOST): str,
         vol.Required(CONF_PORT, default=DEFAULT_PORT): int,
         vol.Required(CONF_MN): str,
-        vol.Required(CONF_FLOW_RATE, default=DEFAULT_FLOW_RATE): vol.Coerce(float),
+        vol.Required(CONF_FLOW_RATE, default=DEFAULT_FLOW_RATE): _FLOW_RATE,
     }
 )
-
-
-def _validate_mn(mn_str: str) -> bytes:
-    """
-    Validate and parse the MN hex string (e.g. "A1B2C3D4E5F6") to 6 bytes.
-    Raises ValueError on invalid input.
-    """
-    mn_clean = mn_str.replace(":", "").replace("-", "").replace(" ", "").upper()
-    if len(mn_clean) != 12:
-        raise ValueError(f"MN must be 12 hex characters (6 bytes), got {len(mn_clean)}")
-    return bytes.fromhex(mn_clean)
 
 
 async def _test_connection(host: str, port: int) -> bool:
@@ -86,20 +78,20 @@ class HeikoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             # Validate MN format
             try:
-                mn_bytes = _validate_mn(mn_str)
+                mn = parse_mn(mn_str).hex().upper()
             except ValueError as exc:
                 errors[CONF_MN] = "invalid_mn"
                 _LOGGER.debug("Invalid MN %r: %s", mn_str, exc)
-                mn_bytes = None
+                mn = None
 
-            if mn_bytes is not None:
+            if mn is not None:
                 # Test TCP connectivity
                 can_connect = await _test_connection(host, port)
                 if not can_connect:
                     errors["base"] = "cannot_connect"
                 else:
                     # Use MN as the unique ID to prevent duplicate entries
-                    await self.async_set_unique_id(mn_str.upper().replace(":", ""))
+                    await self.async_set_unique_id(mn)
                     self._abort_if_unique_id_configured()
 
                     return self.async_create_entry(
@@ -107,7 +99,7 @@ class HeikoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         data={
                             CONF_HOST: host,
                             CONF_PORT: port,
-                            CONF_MN:   mn_str.upper().replace(":", ""),
+                            CONF_MN:   mn,
                             CONF_FLOW_RATE: float(user_input[CONF_FLOW_RATE]),
                         },
                     )
@@ -133,7 +125,7 @@ class HeikoOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             mn_str = user_input[CONF_MN].strip()
             try:
-                _validate_mn(mn_str)
+                mn = parse_mn(mn_str)
             except ValueError:
                 errors[CONF_MN] = "invalid_mn"
             else:
@@ -142,7 +134,7 @@ class HeikoOptionsFlow(config_entries.OptionsFlow):
                     data={
                         CONF_HOST:      user_input[CONF_HOST].strip(),
                         CONF_PORT:      int(user_input[CONF_PORT]),
-                        CONF_MN:        mn_str.upper().replace(":", ""),
+                        CONF_MN:        mn.hex().upper(),
                         CONF_FLOW_RATE: float(user_input[CONF_FLOW_RATE]),
                         CONF_DEBUG_SLOT_LOGGING: bool(user_input[CONF_DEBUG_SLOT_LOGGING]),
                         CONF_POWER_ENTITY: user_input.get(CONF_POWER_ENTITY, ""),
@@ -157,7 +149,7 @@ class HeikoOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(CONF_HOST,      default=current.get(CONF_HOST, "")): str,
                 vol.Required(CONF_PORT,      default=current.get(CONF_PORT, DEFAULT_PORT)): int,
                 vol.Required(CONF_MN,        default=current.get(CONF_MN, "")): str,
-                vol.Required(CONF_FLOW_RATE, default=current.get(CONF_FLOW_RATE, DEFAULT_FLOW_RATE)): vol.Coerce(float),
+                vol.Required(CONF_FLOW_RATE, default=current.get(CONF_FLOW_RATE, DEFAULT_FLOW_RATE)): _FLOW_RATE,
                 vol.Required(
                     CONF_DEBUG_SLOT_LOGGING,
                     default=current.get(CONF_DEBUG_SLOT_LOGGING, DEFAULT_DEBUG_SLOT_LOGGING),

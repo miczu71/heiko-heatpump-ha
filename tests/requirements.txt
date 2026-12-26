@@ -1,0 +1,4 @@
+# Installs the matching Home Assistant core
+pytest-homeassistant-custom-component==0.13.375
+# Not pinned by the package above; must match the core's package_constraints.txt
+habluetooth==7.1.2

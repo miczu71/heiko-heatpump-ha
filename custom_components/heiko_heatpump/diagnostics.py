@@ -28,6 +28,7 @@ async def async_get_config_entry_diagnostics(
             "connected": coordinator.connected,
             "last_seen": coordinator.last_seen.isoformat() if coordinator.last_seen else None,
             "reconnect_count": coordinator.reconnect_count,
+            "crc_error_count": coordinator.crc_error_count,
         },
         "data": coordinator.data,
         # ── Etap 1 discovery: raw payloads + full unfiltered float tables ──

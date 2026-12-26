@@ -339,8 +339,8 @@ class TestParseFrame:
         assert frame is not None
         assert frame.mn == TEST_MN
 
-    def test_parse_crc_mismatch_still_returns_frame(self):
-        """parse_frame returns the frame even on CRC mismatch (logs a warning)."""
+    def test_parse_crc_mismatch_is_flagged(self):
+        """parse_frame flags a CRC mismatch; HeikoTCPClient drops the frame."""
         raw = bytearray(build_request_realtime(TEST_MN))
         # Corrupt one CRC byte
         raw[-3] ^= 0xFF
@@ -462,6 +462,22 @@ class TestFrameBuffer:
             frames.extend(buf.feed(bytes([byte])))
         assert len(frames) == 1
         assert frames[0] == raw
+
+    def test_good_frame_right_after_a_broken_one(self):
+        """The good frame must not wait for the next TCP segment."""
+        raw = build_request_realtime(TEST_MN)
+        broken = raw[:-1] + b"\x00"
+        assert FrameBuffer().feed(broken + raw) == [raw]
+
+    def test_corrupted_length_does_not_block_reception(self):
+        raw = build_request_realtime(TEST_MN)
+        for bad_len in (b"\xFF\xFF", b"\x00\x00"):
+            broken = raw[:10] + bad_len + raw[12:]
+            assert FrameBuffer().feed(broken + raw) == [raw], bad_len
+
+    def test_longest_known_frame_is_accepted(self):
+        raw = TestUnitToServerCrc._unit_frame(0x02, 138)
+        assert FrameBuffer().feed(raw) == [raw]
 
 
 # ── Main (run without pytest) ─────────────────────────────────────────────────
