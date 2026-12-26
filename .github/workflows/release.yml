@@ -7,7 +7,11 @@ on:
       - "custom_components/heiko_heatpump/manifest.json"
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   release:
+    needs: tests
     runs-on: ubuntu-latest
     permissions:
       contents: write
