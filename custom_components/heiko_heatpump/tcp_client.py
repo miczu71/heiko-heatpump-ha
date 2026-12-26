@@ -59,6 +59,7 @@ class HeikoTCPClient:
         self._buffer    = FrameBuffer()
         self._crc_errors = 0
         self._outage_logged = False
+        self._backoff = _BACKOFF_INITIAL
 
     @property
     def connected(self) -> bool:
@@ -121,7 +122,7 @@ class HeikoTCPClient:
         Outer loop: attempts to connect, runs receive loop, reconnects on failure.
         Uses truncated exponential backoff.
         """
-        backoff = _BACKOFF_INITIAL
+        self._backoff = _BACKOFF_INITIAL
 
         while not self._stopping:
             try:
@@ -133,13 +134,12 @@ class HeikoTCPClient:
                 self._writer    = writer
                 self._connected = True
                 self._buffer    = FrameBuffer()  # reset buffer on new connection
-                backoff         = _BACKOFF_INITIAL  # reset backoff on successful connect
                 _LOGGER.info("Connected to %s:%d", self._host, self._port)
                 if self._on_connection_change:
                     try:
                         await self._on_connection_change(True)
                     except Exception:
-                        pass
+                        _LOGGER.exception("Error in connection callback")
 
                 await self._receive_loop(reader)
 
@@ -148,7 +148,7 @@ class HeikoTCPClient:
             except (OSError, asyncio.TimeoutError) as exc:
                 self._log_outage(
                     "Connection to %s:%d failed: %r. Retrying in %.0f s …",
-                    self._host, self._port, exc, backoff,
+                    self._host, self._port, exc, self._backoff,
                 )
             except Exception as exc:
                 _LOGGER.exception("Unexpected error in connection loop: %s", exc)
@@ -159,7 +159,7 @@ class HeikoTCPClient:
                     try:
                         await self._on_connection_change(False)
                     except Exception:
-                        pass
+                        _LOGGER.exception("Error in connection callback")
                 if self._writer:
                     try:
                         self._writer.close()
@@ -168,8 +168,8 @@ class HeikoTCPClient:
                     self._writer = None
 
             if not self._stopping:
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * _BACKOFF_FACTOR, _BACKOFF_MAX)
+                await asyncio.sleep(self._backoff)
+                self._backoff = min(self._backoff * _BACKOFF_FACTOR, _BACKOFF_MAX)
 
     async def _receive_loop(self, reader: asyncio.StreamReader) -> None:
         """
@@ -189,7 +189,7 @@ class HeikoTCPClient:
                 return
 
             if not data:
-                _LOGGER.info("TCP connection closed by remote end.")
+                self._log_outage("TCP connection closed by remote end, reconnecting …")
                 return
 
             # Feed bytes into the framing buffer and get complete frames
@@ -198,9 +198,12 @@ class HeikoTCPClient:
             for raw in raw_frames:
                 frame = parse_frame(raw)
                 if frame is not None and not frame.crc_ok:
-                    self._crc_errors += 1  # parse_frame() has logged the mismatch
+                    self._crc_errors += 1
+                    self._log_outage("Dropped a frame with a wrong CRC (cmd=0x%02X)", frame.command)
                 elif frame is not None:
                     self._outage_logged = False
+                    # Not on connect: the bridge may accept and close at once.
+                    self._backoff = _BACKOFF_INITIAL
                     try:
                         await self._on_frame(frame)
                     except Exception as exc:

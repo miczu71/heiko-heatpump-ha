@@ -240,6 +240,7 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         self._ever_connected: bool = False
         # Time of the last realtime frame, or of the start before the first one.
         self._realtime_at: datetime = dt_util.utcnow()
+        self._issue_id = f"{_ISSUE_ID}_{mn.hex()}"
         self._issue_active: bool = False
         # False until the first realtime frame clears an issue left over from a previous run.
         self._issue_checked: bool = False
@@ -385,22 +386,22 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
         async_create_issue(
             self.hass,
             DOMAIN,
-            _ISSUE_ID,
+            self._issue_id,
             is_fixable=False,
             severity=IssueSeverity.WARNING,
             translation_key=_ISSUE_ID,
             translation_placeholders={
                 "minutes": str(int(age.total_seconds() / 60)),
                 "last_seen": (
-                    dt_util.as_local(self._last_seen).strftime("%H:%M:%S")
-                    if self._last_seen else "–"
+                    dt_util.as_local(self._realtime_at).strftime("%H:%M:%S")
+                    if CMD_REALTIME in self._frame_counts else "–"
                 ),
             },
         )
         self._issue_active = True
 
     def _clear_not_responding_issue(self) -> None:
-        async_delete_issue(self.hass, DOMAIN, _ISSUE_ID)
+        async_delete_issue(self.hass, DOMAIN, self._issue_id)
         self._issue_active = False
 
     # ── Frame dispatch ────────────────────────────────────────────────────────
@@ -782,7 +783,14 @@ class HeikoCoordinator(DataUpdateCoordinator[dict[str, float]]):
                                f"Reduced setpoint drop → {celsius:.0f}°C")
 
     async def _send_write(self, frame_bytes: bytes, description: str) -> None:
-        """Send a CMD 0x05 write frame and log it."""
+        """
+        Send a CMD 0x05 write frame and log it.
+
+        The bridge accepts bytes even when the pump behind it is silent, so a
+        write without recent realtime data is an error, not a success.
+        """
+        if self._realtime_age > _STALE_THRESHOLD:
+            raise HomeAssistantError(f"Heat pump is not responding, not sent: {description}")
         ok = await self._client.send(frame_bytes)
         if not ok:
             raise HomeAssistantError(f"Failed to send write command: {description}")

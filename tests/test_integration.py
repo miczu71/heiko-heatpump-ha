@@ -130,6 +130,18 @@ async def test_failed_send_raises_and_reverts(hass, pump, platform, service, dat
     assert state(hass, platform, key).state == old
 
 
+@pytest.mark.parametrize(("service", "data"), [
+    ("set_temperature", {"temperature": 50}),
+    ("set_operation_mode", {"operation_mode": "DHW"}),
+])
+async def test_water_heater_failed_send_raises(hass, pump, service, data):
+    pump.send_ok = False
+    entity_id = hass.states.async_entity_ids("water_heater")[0]
+    with pytest.raises(HomeAssistantError, match="(?i)send|write|pump"):
+        await hass.services.async_call(
+            "water_heater", service, {"entity_id": entity_id, **data}, blocking=True)
+
+
 @pytest.mark.parametrize(("platform", "service", "data", "key", "new", "old"), WRITES)
 async def test_written_value_survives_frames_with_the_old_one(
     hass, pump, platform, service, data, key, new, old
@@ -232,7 +244,7 @@ async def test_heating_setpoint_needs_setdata(hass, entry):
 # ── Availability ──────────────────────────────────────────────────────────────
 
 def issue(hass):
-    return ir.async_get(hass).async_get_issue(DOMAIN, "pump_not_responding")
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"pump_not_responding_{MN.lower()}")
 
 
 async def test_short_disconnect_keeps_values(hass, pump, freezer):
@@ -274,12 +286,28 @@ async def test_long_silence_makes_entities_unavailable(hass, pump, freezer, conn
     assert issue(hass) is None
 
 
+async def test_first_frame_clears_an_issue_left_over_from_a_previous_run(hass, entry, pump):
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator._create_not_responding_issue(timedelta(minutes=6))
+    coordinator._issue_active = coordinator._issue_checked = False  # as after a restart
+    await pump.push_realtime()
+    assert issue(hass) is None
+
+
 async def test_issue_without_any_frame(hass, entry, freezer):
     for _ in range(6):
         await advance(hass, freezer, 61)
     assert issue(hass) is not None
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert issue(hass) is None
+
+
+async def test_service_fails_when_the_pump_is_silent(hass, pump, freezer):
+    for _ in range(6):
+        await advance(hass, freezer, 61)
+    with pytest.raises(HomeAssistantError, match="not responding"):
+        await hass.services.async_call(DOMAIN, "set_mode", {"mode": "dhw"}, blocking=True)
+    assert pump.writes == []
 
 
 async def test_silent_pump_is_still_polled(hass, pump, freezer):
@@ -291,11 +319,12 @@ async def test_silent_pump_is_still_polled(hass, pump, freezer):
 
 # ── Anti-legionella ───────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize(("target", "expected"), [(49, "off"), (65, "on")])
-async def test_anti_legionella_running(hass, pump, target, expected):
+@pytest.mark.parametrize(("program", "mode", "target", "expected"), [
+    (1, 1, 49, "off"), (1, 1, 65, "on"), (0, 1, 65, "off"), (1, 2, 65, "off")])
+async def test_anti_legionella_running(hass, pump, program, mode, target, expected):
     data = hass.data[DOMAIN][next(iter(hass.data[DOMAIN]))]
     data.async_set_updated_data({
-        "Anti_Leg_Program": 1.0, "WorkingMode": 1.0, "DHW_Setpoint": 49.0, "Setpoint": target})
+        "Anti_Leg_Program": program, "WorkingMode": mode, "DHW_Setpoint": 49.0, "Setpoint": target})
     await hass.async_block_till_done()
     assert state(hass, "binary_sensor", "anti_leg_running").state == expected
 
@@ -313,7 +342,8 @@ async def test_service_rejects_out_of_range(hass, pump, service, data):
     assert pump.writes == []
 
 
-@pytest.mark.parametrize("mn", ["a1-b2-c3-d4-e5-f6", "A1:B2:C3:D4:E5:F6", "a1 b2 c3 d4 e5 f6", MN])
+@pytest.mark.parametrize("mn", ["a1-b2-c3-d4-e5-f6", "A1:B2:C3:D4:E5:F6", "a1 b2 c3 d4 e5 f6",
+                                "A1B2C3\tD4E5F6", MN])
 async def test_flow_normalises_mn(hass, mn):
     base = "custom_components.heiko_heatpump"
     with (patch(f"{base}.config_flow._test_connection", return_value=True),

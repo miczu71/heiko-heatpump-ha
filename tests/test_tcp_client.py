@@ -61,6 +61,12 @@ async def test_send_error_reports_disconnect_and_reconnects(bridge, error):
     assert bridge.changes == [True, False, True]
 
 
+async def test_send_does_not_wait_forever(bridge):
+    with (patch.object(bridge._writer, "drain", lambda: asyncio.sleep(60)),
+          patch.object(tcp_client, "_SEND_TIMEOUT", 0.01)):
+        assert await asyncio.wait_for(bridge.send(GOOD), 1) is False
+
+
 async def test_one_warning_per_outage(bridge, caplog):
     with patch.object(tcp_client.asyncio, "open_connection", side_effect=OSError("down")) as connect:
         bridge.writers[0].close()
@@ -76,6 +82,23 @@ async def test_one_warning_per_outage(bridge, caplog):
         bridge.writers[1].close()
         await wait_for(lambda: connect.call_count >= 2)
     assert len([r for r in caplog.records if r.levelno >= logging.WARNING]) == 2
+
+
+async def test_bridge_that_closes_at_once_is_retried_with_backoff(bridge, caplog):
+    with patch.object(tcp_client.asyncio, "open_connection", side_effect=OSError("down")):
+        bridge.writers[0].close()
+        await wait_for(lambda: bridge._backoff == 0.05)
+    await wait_for(lambda: len(bridge.writers) == 2)
+    assert bridge._backoff == 0.05
+    bridge.writers[1].write(GOOD)
+    await wait_for(lambda: bridge.frames)
+    assert bridge._backoff == 0.01
+
+
+async def test_persistent_crc_errors_warn_once(bridge, caplog):
+    bridge.writers[0].write(BAD * 3)
+    await wait_for(lambda: bridge.crc_errors == 3)
+    assert len([r for r in caplog.records if r.levelno >= logging.WARNING]) == 1
 
 
 async def test_stop_does_not_hang_on_wait_closed():

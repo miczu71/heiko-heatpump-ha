@@ -349,7 +349,7 @@ class TestParseFrame:
         assert frame.crc_ok is False
 
     def test_crc_mismatch_log_level(self, caplog):
-        """A CRC mismatch warns for every command, setparams (cmd 0x02, unit->server) included."""
+        """The mismatch detail is debug output; HeikoTCPClient warns, once per outage."""
         import logging
         rt = bytearray(build_request_realtime(TEST_MN))
         rt[-3] ^= 0xFF
@@ -357,7 +357,7 @@ class TestParseFrame:
             frame = parse_frame(bytes(rt))
         assert frame is not None and frame.crc_ok is False
         recs = [r for r in caplog.records if "CRC mismatch" in r.message]
-        assert recs and all(r.levelno == logging.WARNING for r in recs)
+        assert recs and all(r.levelno == logging.DEBUG for r in recs)
         assert "server->unit" in recs[0].message
 
         caplog.clear()
@@ -367,7 +367,7 @@ class TestParseFrame:
             frame = parse_frame(bytes(sp))
         assert frame is not None and frame.crc_ok is False
         recs = [r for r in caplog.records if "CRC mismatch" in r.message]
-        assert recs and all(r.levelno == logging.WARNING for r in recs)
+        assert recs and all(r.levelno == logging.DEBUG for r in recs)
         assert "unit->server" in recs[0].message
 
     def test_valid_frames_do_not_log_crc_mismatch(self, caplog):

@@ -119,7 +119,7 @@ Panel option labels are kept verbatim (Polish) so they match the physical displa
 
 ### Numbers
 
-A value written from Home Assistant (number, select or switch) is shown until the pump reports it back, normally within 10 seconds. If the pump does not confirm it within 90 seconds, the entity returns to the pump's value and a warning is logged. A write that cannot be sent fails the service call.
+A value written from Home Assistant (number, select or switch) is shown until the pump reports it back, normally within 10 seconds. If the pump does not confirm it within 90 seconds, the entity returns to the pump's value and a warning is logged. A write that cannot be sent fails the service call. So does a `heiko_heatpump.*` service when the pump has sent no realtime data for more than 5 minutes. Home Assistant itself skips a call aimed at an unavailable entity without an error.
 
 | Entity | Write index | Range | Description |
 |--------|-------------|-------|-------------|

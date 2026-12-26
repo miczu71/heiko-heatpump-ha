@@ -3,6 +3,26 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.18.0] - 2026-12-26
+
+No entity ID, unique ID or service name changes. Requires Home Assistant 2025.11 or newer.
+
+### Changed
+- **A failed write now raises an error.** `number`, `select`, `switch` and `water_heater` entities used to log it and report success. An automation stops at the failed step unless it has `continue_on_error: true`. The `heiko_heatpump.*` services also fail when the pump has sent no realtime data for more than 5 minutes; before, they reported success as long as the bridge was connected.
+- **Entities become unavailable after 5 minutes without realtime data** from the pump, also when the TCP bridge itself still answers. Shorter gaps and reconnects do not affect them. `Connection`, `Last Seen` and `Reconnect Count` stay available, and `Connection` shows `off` when disconnected.
+- Entities, `water_heater` and services share one table of writable ranges, so some services accept a narrower range than before (see `services.yaml`). `Heating Curve Parallel Shift` is limited to −3…+3, which is what the pump accepts. The water temperatures of the heating curve now start at 20 °C.
+- The *Working Mode* select and `water_heater` show `Standby` when the pump is switched off, and both set it the same way. The service `heiko_heatpump.set_mode` still changes the mode only, not the power.
+- `Anti-Legionella Running` also requires the current water target to be above the DHW setpoint, so it no longer turns on during every normal DHW cycle. It stays off if the DHW setpoint is at or above the anti-legionella target.
+- Temperature differences use the `temperature_delta` device class.
+
+### Fixed
+- After a write, the entity keeps the requested value until the pump confirms it, instead of jumping back to the old one for a moment. If the pump does not confirm it within 90 seconds, the entity returns to the pump's value and a warning is logged.
+- Frames with a wrong CRC are dropped; the number of dropped frames is in the diagnostics (`crc_error_count`).
+- A corrupt frame no longer delays the valid frame after it, and a false length field can no longer block reception.
+- A failed send closes the connection and reconnects. An outage is logged once instead of on every attempt, and a bridge that accepts and immediately closes connections is retried with increasing delays.
+- The "pump not responding" repair issue is also created when the bridge cannot be reached or no frame has ever arrived, and is cleared after a reload once data returns.
+- An MN with dashes, colons or spaces is accepted; dashes used to break the start of the integration.
+
 ## [1.17.0] - 2026-12-19
 
 ### Added

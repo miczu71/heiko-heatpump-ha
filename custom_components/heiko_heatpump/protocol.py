@@ -195,7 +195,7 @@ def parse_mn(mn_str: str) -> bytes:
     Parse an MN such as "A1B2C3D4E5F6", "a1:b2:…" or "A1-B2-…" to 6 bytes.
     Raises ValueError on invalid input.
     """
-    mn_clean = mn_str.replace(":", "").replace("-", "").replace(" ", "")
+    mn_clean = "".join(mn_str.split()).replace(":", "").replace("-", "")
     if len(mn_clean) != 12:
         raise ValueError(f"MN must be 12 hex characters (6 bytes), got {len(mn_clean)}")
     return bytes.fromhex(mn_clean)
@@ -216,8 +216,8 @@ def parse_frame(raw: bytes) -> Optional[HeatPumpFrame]:
     Parse a complete raw frame from the TCP bridge into a HeatPumpFrame.
 
     Returns None if the frame is malformed (wrong header, too short, etc.).
-    Logs a warning if the CRC does not match and returns the frame with
-    crc_ok=False; HeikoTCPClient drops such frames.
+    A frame whose CRC does not match is returned with crc_ok=False;
+    HeikoTCPClient drops it and logs a warning.
     """
     # Minimum frame: header(2)+target(1)+MN(6)+devID(1)+len(2)+cmd(1)+crc(2)+end(1) = 16
     if len(raw) < 16:
@@ -270,7 +270,7 @@ def parse_frame(raw: bytes) -> Optional[HeatPumpFrame]:
     crc_ok = (recv_crc == computed_crc)
 
     if not crc_ok:
-        _LOGGER.warning(
+        _LOGGER.debug(
             "CRC mismatch: received 0x%04X, computed 0x%04X (xor 0x%04X; "
             "cmd=0x%02X, %s, payload=%d B).",
             recv_crc, computed_crc, recv_crc ^ computed_crc, command,
